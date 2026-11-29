@@ -22,12 +22,22 @@ type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: num
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
   P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string;
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number;
 };
 
-function mapStyle(): string | maplibregl.StyleSpecification {
-  const key = process.env.NEXT_PUBLIC_MAPTILER_KEY;
-  if (key) return `https://api.maptiler.com/maps/streets-v2/style.json?key=${key}`;
+type StyleId = 'osm' | 'liberty' | 'maptiler';
+const KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY;
+const STY_KEY = 'jejak.style';
+const STYLES: { id: StyleId; n: string; attr: string }[] = [
+  { id: 'osm', n: 'OSM (tanpa nama jalan)', attr: '© OpenStreetMap contributors' },
+  { id: 'liberty', n: 'Liberty (mirip Google)', attr: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap' },
+  ...(KEY ? [{ id: 'maptiler' as const, n: 'MapTiler', attr: '© MapTiler © OpenStreetMap contributors' }] : []),
+];
+const DEF: StyleId = KEY ? 'maptiler' : 'liberty';
+
+function mapStyle(id: StyleId): string | maplibregl.StyleSpecification {
+  if (id === 'maptiler' && KEY) return `https://api.maptiler.com/maps/streets-v2/style.json?key=${KEY}`;
+  if (id === 'liberty') return 'https://tiles.openfreemap.org/styles/liberty';
   return {
     version: 8,
     sources: {
@@ -38,6 +48,30 @@ function mapStyle(): string | maplibregl.StyleSpecification {
     },
     layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
   };
+}
+
+/** Sumber + layer rute; dipanggil ulang setiap ganti gaya peta (setStyle menghapusnya). */
+function addRouteLayers(map: maplibregl.Map) {
+  const line = { 'line-cap': 'round' as const, 'line-join': 'round' as const };
+  map.addSource('route', { type: 'geojson', data: EMPTY });
+  map.addSource('trail', { type: 'geojson', data: EMPTY });
+  map.addSource('head', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: line, paint: { 'line-color': '#fff', 'line-width': 10, 'line-opacity': 0.85 } });
+  map.addLayer({ id: 'route', type: 'line', source: 'route', layout: line, paint: { 'line-color': '#94a3b8', 'line-width': 5 } });
+  map.addLayer({ id: 'trail', type: 'line', source: 'trail', layout: line, filter: ['<=', ['get', 'i'], -1], paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
+  map.addLayer({ id: 'head', type: 'line', source: 'head', layout: line, paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
+}
+
+function setRouteData(map: maplibregl.Map, track: Track) {
+  const coords = track.pts.map((p) => [p.lon, p.lat]);
+  (map.getSource('route') as maplibregl.GeoJSONSource).setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
+  const segs: GeoJSON.Feature[] = [];
+  for (let i = 1; i < coords.length; i++) {
+    segs.push({ type: 'Feature', properties: { i, c: speedColor(track.pts[i].v, track) }, geometry: { type: 'LineString', coordinates: [coords[i - 1], coords[i]] } });
+  }
+  (map.getSource('trail') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: segs });
+  (map.getSource('head') as maplibregl.GeoJSONSource).setData(EMPTY);
+  map.setFilter('trail', ['<=', ['get', 'i'], -1]);
 }
 
 /** Target kamera: mode ikuti = gaya navigasi Google Maps (miring, searah gerak, titik di bawah tengah). */
@@ -98,25 +132,61 @@ function drawKm(c: CanvasRenderingContext2D, x: number, y: number, k: number, do
 
 /** Keterangan di atas penanda (pace/elevasi atau info km). */
 function drawCallout(c: CanvasRenderingContext2D, x: number, yBottom: number, txt: string, f: number) {
+  const lines = txt.split('\n');
   c.save();
-  c.font = `700 ${13 * f}px system-ui, sans-serif`; c.textBaseline = 'middle';
-  const w = c.measureText(txt).width + 20 * f, h = 28 * f;
+  c.font = `700 ${13 * f}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'center';
+  const w = Math.max(...lines.map((l) => c.measureText(l).width)) + 20 * f, h = (lines.length * 18 + 10) * f;
   c.fillStyle = 'rgba(15,23,42,.88)';
   c.beginPath(); c.roundRect(x - w / 2, yBottom - h, w, h, 10 * f); c.fill();
-  c.fillStyle = '#fff'; c.textAlign = 'center';
-  c.fillText(txt, x, yBottom - h / 2 + 0.5 * f);
+  c.fillStyle = '#fff';
+  lines.forEach((l, i) => c.fillText(l, x, yBottom - h + (14 + i * 18) * f));
   c.restore();
 }
 
 /** Atribusi peta wajib tampil; kontrol DOM tidak ikut tertangkap di video. */
-function drawAttribution(c: CanvasRenderingContext2D, W: number, H: number) {
-  const txt = process.env.NEXT_PUBLIC_MAPTILER_KEY ? '© MapTiler © OpenStreetMap contributors' : '© OpenStreetMap contributors';
+function drawAttribution(c: CanvasRenderingContext2D, W: number, H: number, sty: StyleId) {
+  const txt = STYLES.find((x) => x.id === sty)?.attr ?? '';
   c.save();
   c.font = '22px system-ui, sans-serif'; c.textAlign = 'right';
   c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 4;
   c.fillStyle = 'rgba(255,255,255,.92)';
   c.fillText(txt, W - 24, H - 20);
   c.restore();
+}
+
+function segDist(px: number, py: number, a: number[], b: number[], kx: number) {
+  const ax = (a[0] - px) * kx, ay = a[1] - py, bx = (b[0] - px) * kx, by = b[1] - py;
+  const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+  return Math.hypot(ax + dx * t, ay + dy * t) * 111320;
+}
+
+/** Nama jalan terdekat dari tile vektor yang sudah dimuat (skema OpenMapTiles: transportation_name). Perlu 2 hasil sama berturut-turut agar tidak berkedip di persimpangan. */
+function streetAt(map: maplibregl.Map, s: St, lon: number, lat: number) {
+  if (s.vs === null) {
+    const src = map.getStyle()?.sources ?? {};
+    s.vs = Object.keys(src).find((k) => src[k].type === 'vector') ?? '';
+  }
+  if (!s.vs) return;
+  const fs = map.querySourceFeatures(s.vs, { sourceLayer: 'transportation_name' });
+  const kx = Math.cos((lat * Math.PI) / 180);
+  let best = 1e9, name = '';
+  for (const f of fs) {
+    const nm = f.properties?.name as string | undefined;
+    if (!nm) continue;
+    const g = f.geometry;
+    const lines: number[][][] = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+    for (const ln of lines) {
+      for (let i = 1; i < ln.length; i++) {
+        const d = segDist(lon, lat, ln[i - 1], ln[i], kx);
+        if (d < best) { best = d; name = nm; }
+      }
+    }
+  }
+  const nn = best < 40 ? name : '';
+  if (nn && nn !== s.street) {
+    if (nn === s.sc) { s.street = nn; s.sc = ''; } else s.sc = nn;
+  } else s.sc = '';
 }
 
 export default function TrackPlayer() {
@@ -133,13 +203,14 @@ export default function TrackPlayer() {
   const S = useRef<St>({
     P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
-    kmDone: 0, cap: '', capT: 0, txt: '',
+    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0,
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
   const [ui, setUi] = useState({ ...S.current.hud, P: 0 });
   const [playing, setPlaying] = useState(false);
   const [camMode, setCamMode] = useState<Mode>('follow');
+  const [sty, setSty] = useState<StyleId>(DEF);
   const [mult, setMult] = useState(1);
   const [msg, setMsg] = useState('');
   const [pct, setPct] = useState<number | null>(null);
@@ -182,8 +253,14 @@ export default function TrackPlayer() {
 
   // init peta
   useEffect(() => {
+    let sty0: StyleId = DEF;
+    try {
+      const sv = localStorage.getItem(STY_KEY);
+      if (STYLES.some((x) => x.id === sv)) sty0 = sv as StyleId;
+    } catch { /* abaikan */ }
+    S.current.sty = sty0; setSty(sty0);
     const map = new maplibregl.Map({
-      container: boxRef.current!, style: mapStyle(), center: [110, -2], zoom: 4,
+      container: boxRef.current!, style: mapStyle(sty0), center: [110, -2], zoom: 4,
       attributionControl: { compact: true }, canvasContextAttributes: { preserveDrawingBuffer: true },
     });
     mapRef.current = map;
@@ -191,7 +268,7 @@ export default function TrackPlayer() {
     el.style.cssText = dotCss(1) + ';display:none';
     markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([0, 0]).addTo(map);
     const ce = document.createElement('div');
-    ce.style.cssText = 'display:none;pointer-events:none;white-space:nowrap;background:rgba(15,23,42,.88);color:#fff;font:700 13px system-ui,sans-serif;padding:5px 10px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+    ce.style.cssText = 'display:none;pointer-events:none;white-space:pre;text-align:center;line-height:18px;background:rgba(15,23,42,.88);color:#fff;font:700 13px system-ui,sans-serif;padding:5px 10px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.4)';
     capRef.current = new maplibregl.Marker({ element: ce, anchor: 'bottom', offset: [0, -24] }).setLngLat([0, 0]).addTo(map);
     try {
       const o = JSON.parse(localStorage.getItem(OPT_KEY) || 'null');
@@ -207,17 +284,7 @@ export default function TrackPlayer() {
       if (choice === 'flow') { applyIcon(FLOW_SRC); setMk('flow'); }
       else if (choice === 'custom' && saved) { applyIcon(saved); setMk('custom'); }
     } catch { /* abaikan */ }
-    const line = { 'line-cap': 'round' as const, 'line-join': 'round' as const };
-    map.on('load', () => {
-      map.addSource('route', { type: 'geojson', data: EMPTY });
-      map.addSource('trail', { type: 'geojson', data: EMPTY });
-      map.addSource('head', { type: 'geojson', data: EMPTY });
-      map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: line, paint: { 'line-color': '#fff', 'line-width': 10, 'line-opacity': 0.85 } });
-      map.addLayer({ id: 'route', type: 'line', source: 'route', layout: line, paint: { 'line-color': '#94a3b8', 'line-width': 5 } });
-      map.addLayer({ id: 'trail', type: 'line', source: 'trail', layout: line, filter: ['<=', ['get', 'i'], -1], paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
-      map.addLayer({ id: 'head', type: 'line', source: 'head', layout: line, paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
-      setReady(true);
-    });
+    map.on('load', () => { addRouteLayers(map); setReady(true); });
     map.on('resize', calcOv);
     return () => { map.remove(); mapRef.current = null; kmRef.current = []; setReady(false); };
   }, [calcOv, applyIcon, styleMarker]);
@@ -243,15 +310,7 @@ export default function TrackPlayer() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !track) return;
-    const coords = track.pts.map((p) => [p.lon, p.lat]);
-    (map.getSource('route') as maplibregl.GeoJSONSource).setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } });
-    const segs: GeoJSON.Feature[] = [];
-    for (let i = 1; i < coords.length; i++) {
-      segs.push({ type: 'Feature', properties: { i, c: speedColor(track.pts[i].v, track) }, geometry: { type: 'LineString', coordinates: [coords[i - 1], coords[i]] } });
-    }
-    (map.getSource('trail') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: segs });
-    (map.getSource('head') as maplibregl.GeoJSONSource).setData(EMPTY);
-    map.setFilter('trail', ['<=', ['get', 'i'], -1]);
+    setRouteData(map, track);
     markerRef.current!.getElement().style.display = 'block';
     capRef.current!.getElement().style.display = 'block';
     kmRef.current.forEach((m) => m.mk.remove());
@@ -263,7 +322,7 @@ export default function TrackPlayer() {
     });
     calcOv();
     const s = S.current;
-    s.P = 0; s.idx = -1; s.playing = false; s.last = 0; s.exp = null; s.kmDone = 0; s.capT = 0;
+    s.P = 0; s.idx = -1; s.playing = false; s.last = 0; s.exp = null; s.kmDone = 0; s.capT = 0; s.street = ''; s.sc = '';
     s.cam = s.ov ? { ...s.ov } : null; // mulai dari overview, lalu terbang masuk ke mode ikuti
     if (s.cam) map.jumpTo({ center: [s.cam.lng, s.cam.lat], zoom: s.cam.zoom, bearing: 0, pitch: 0 });
     setPlaying(false);
@@ -307,7 +366,9 @@ export default function TrackPlayer() {
         s.kmDone = done;
       }
       if (s.capT > 0) s.capT -= dt;
-      s.txt = s.capT > 0 ? s.cap : `${cur.v > 0.3 ? fmtPace(1000 / cur.v) : '–'} /km • ${Math.round(cur.ele)} m`;
+      if (now - s.sq > 500 && (s.playing || s.exp)) { s.sq = now; streetAt(map, s, cur.lon, cur.lat); }
+      const stat = s.capT > 0 ? s.cap : `${cur.v > 0.3 ? fmtPace(1000 / cur.v) : '–'} /km • ${Math.round(cur.ele)} m`;
+      s.txt = s.street ? `${s.street}\n${stat}` : stat;
       capRef.current?.setLngLat([cur.lon, cur.lat]);
       const ce = capRef.current?.getElement();
       if (ce && ce.textContent !== s.txt) ce.textContent = s.txt;
@@ -347,6 +408,22 @@ export default function TrackPlayer() {
     const s = S.current;
     if (s.P >= 1) { s.P = 0; s.idx = -1; }
     s.playing = !s.playing; setPlaying(s.playing);
+  };
+  const pickStyle = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const i = STYLES.findIndex((x) => x.id === S.current.sty);
+    const n = STYLES[(i + 1) % STYLES.length].id;
+    S.current.sty = n; setSty(n);
+    try { localStorage.setItem(STY_KEY, n); } catch { /* abaikan */ }
+    map.setStyle(mapStyle(n));
+    map.once('style.load', () => {
+      addRouteLayers(map);
+      const tr = trackRef.current;
+      if (tr) setRouteData(map, tr);
+      S.current.idx = -2; // paksa filter trail dihitung ulang
+      S.current.vs = null; S.current.street = ''; S.current.sc = '';
+    });
   };
   const cycleCam = () => {
     const order: Mode[] = ['follow', 'bird', 'all'];
@@ -406,7 +483,7 @@ export default function TrackPlayer() {
       drawMarker(c, pt.x * f, pt.y * sy, iconImg.current, s.msz * f);
       drawCallout(c, pt.x * f, pt.y * sy - ((iconUrl.current ? 32 : 14) * s.msz + 8) * f, s.txt, f);
       drawHud(c, s.hud, tr.name, H, ratio === '9:16' ? 150 : 40);
-      drawAttribution(c, W, H);
+      drawAttribution(c, W, H, s.sty);
     };
     map.on('render', paint);
     const rec = new MediaRecorder(comp.captureStream(), { mimeType: mime, videoBitsPerSecond: fps === 60 ? 20_000_000 : 12_000_000 });
@@ -527,6 +604,7 @@ export default function TrackPlayer() {
             <button className={btn} onClick={cycleCam}>{camMode === 'follow' ? 'Kamera: ikuti' : camMode === 'bird' ? 'Kamera: bird eye' : 'Kamera: semua rute'}</button>
             <button className={btn} disabled={camMode === 'all'} onClick={pickZoom}>Zoom: {ZOOMS[zi].n}</button>
             <button className={btn} onClick={pickMsz}>Ukuran: {MSIZES[mi].n}</button>
+            <button className={btn} onClick={pickStyle}>Peta: {STYLES.find((x) => x.id === sty)?.n}</button>
             <button className={btn} onClick={() => setRatio(ratio === '16:9' ? '9:16' : '16:9')}>Rasio: {ratio}</button>
             <button className={btn} onClick={() => setFps(fps === 60 ? 30 : 60)}>FPS: {fps}</button>
             <button className={btn} onClick={doExport}>Ekspor video 1080p</button>

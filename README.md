@@ -14,6 +14,7 @@ Buka http://localhost:3000, tarik file `.gpx` dari Strava (Export GPX).
 - Animasi rute berwarna sesuai kecepatan. Kamera 3 mode (tombol siklus): ikuti (miring, gaya navigasi) → bird eye (tegak lurus dari atas, utara di atas, ikut pelari) → semua rute.
 - Titik tiap 1 km (angka km; oranye = belum, hijau = sudah dilewati).
 - Keterangan di atas penanda: pace + elevasi live; saat melewati km muncul `KM n • waktu • pace` selama ±3,5 dtk.
+- Nama jalan muncul di keterangan saat dilalui (dari tile vektor: gaya Liberty/MapTiler; gaya OSM raster tidak punya data nama jalan). Ikut masuk video.
 - Titik km & keterangan ikut masuk video ekspor.
 - Opsi: kecepatan putar, zoom, ukuran penanda, penanda (Dot / Flow / ikon sendiri PNG 256×256).
 - Rasio preview 16:9 / 9:16 = rasio ekspor (WYSIWYG).
@@ -21,6 +22,7 @@ Buka http://localhost:3000, tarik file `.gpx` dari Strava (Export GPX).
 - PWA: installable, service worker cache cangkang app (tile peta tidak di-cache).
 
 ## Peta
+- Tombol **Peta** ganti gaya (disimpan): OSM, Liberty (OpenFreeMap, gratis tanpa key, mirip Google), MapTiler (muncul bila key diisi). Atribusi di video ikut gaya terpilih.
 - Tanpa env: tile OSM (jangan dipakai trafik tinggi, ada kebijakan pemakaian).
 - Produksi: isi `NEXT_PUBLIC_MAPTILER_KEY` di Vercel (tile mendukung CORS, wajib untuk ekspor video).
 

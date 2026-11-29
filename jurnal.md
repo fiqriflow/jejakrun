@@ -2,6 +2,19 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (4)
+- Fitur: **nama jalan** di popup keterangan (baris 1 nama jalan, baris 2 pace/elevasi/info km). Sumber: `querySourceFeatures` layer `transportation_name` (OpenMapTiles), jarak terdekat < 40 m, perlu 2 hasil sama berturut-turut (anti kedip), cek tiap 0,5 dtk.
+- Gaya peta default tanpa key MapTiler sekarang **Liberty** (OSM raster tidak punya nama jalan).
+- `drawCallout` di video jadi 2 baris.
+- Verifikasi: `tsc` + `next build`. Belum diuji visual; nama jalan bergantung tile sudah termuat & ada tag `name` di OSM.
+- Files: `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
+## 2026-11-29 (3)
+- Fitur: tombol **Peta** ganti gaya: OSM / Liberty (OpenFreeMap) / MapTiler (jika key ada). Pilihan disimpan di localStorage.
+- Refactor: `addRouteLayers()` + `setRouteData()` (layer rute dipasang ulang setelah `setStyle`). Atribusi video ikut gaya.
+- Verifikasi: `tsc` dan `next build`. Belum diuji visual; Liberty butuh internet ke tiles.openfreemap.org.
+- Files: `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (2)
 - Fitur: mode kamera **bird eye** (pitch 0, utara di atas, ikut pelari, zoom = zoom pilihan − 1). Tombol kamera sekarang siklus: ikuti → bird eye → semua rute.
 - Fitur: **titik tiap 1 km** (marker angka, oranye → hijau saat dilewati). Helper `kmMarks()` di `lib/gpx.ts`.
