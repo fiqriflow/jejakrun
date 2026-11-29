@@ -100,12 +100,14 @@ function drawMarker(c: CanvasRenderingContext2D, x: number, y: number, img: HTML
   c.fillStyle = '#2563eb'; c.beginPath(); c.arc(x, y, 11 * k, 0, 7); c.fill();
 }
 
+const fmtG = (g: number) => (Number.isFinite(g) ? String(Math.round(g)) : '–');
+
 function drawHud(c: CanvasRenderingContext2D, h: Hud, name: string, H: number, bottom: number) {
   const items: [string, string][] = [
     [(h.d / 1000).toFixed(2).replace('.', ','), 'km'],
     [fmtT(h.t), 'waktu'],
     [h.v > 0.3 ? fmtPace(1000 / h.v) : '–', 'menit/km'],
-    [String(Math.round(h.g)), 'm naik'],
+    [fmtG(h.g), 'm naik'],
   ];
   const x = 40, oy = name ? 36 : 0, y = H - bottom - (120 + oy);
   c.fillStyle = 'rgba(15,23,42,.82)';
@@ -400,7 +402,7 @@ export default function TrackPlayer() {
           padding: { top: map.getContainer().clientHeight * cam.pad, bottom: 0, left: 0, right: 0 },
         });
       }
-      s.hud = { d: cur.d, t: s.P * tr.dur, v: cur.v, g: cur.g };
+      s.hud = { d: cur.d, t: s.P * tr.dur, v: cur.v, g: tr.hasEle ? cur.g : NaN };
       if (now - lastUi > 100) {
         lastUi = now; setUi({ ...s.hud, P: s.P });
         if (s.exp) setPct(Math.round(s.P * 100));
@@ -563,7 +565,7 @@ export default function TrackPlayer() {
     [(ui.d / 1000).toFixed(2).replace('.', ','), 'Jarak (km)'],
     [fmtT(ui.t), 'Waktu'],
     [ui.v > 0.3 ? fmtPace(1000 / ui.v) : '–', 'Pace (menit/km)'],
-    [String(Math.round(ui.g)), 'Naik (m)'],
+    [fmtG(ui.g), 'Naik (m)'],
   ];
 
   return (

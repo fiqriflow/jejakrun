@@ -11,6 +11,7 @@ Buka http://localhost:3000, tarik file `.gpx` dari Strava (Export GPX).
 
 ## Fitur
 - Parse GPX (trkpt/rtept), downsample maks ~2000 titik, hitung jarak, naik, pace, arah.
+- "Naik" = elevation gain (total tanjakan, turunan tidak dihitung), histeresis 1 m dari tag `<ele>`. Bila GPX tidak punya data elevasi, tampil `–`.
 - Animasi rute berwarna sesuai kecepatan. Kamera 3 mode (tombol siklus): ikuti (miring, gaya navigasi) → bird eye (tegak lurus dari atas, utara di atas, ikut pelari) → semua rute.
 - Penanda dikunci di tengah layar (mode ikuti & bird eye): peta yang bergerak, bukan penanda.
 - Titik tiap 1 km (angka km; oranye = belum, hijau = sudah dilewati).

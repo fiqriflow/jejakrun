@@ -2,6 +2,12 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (7)
+- **Fix "m naik" selalu 0**: ambang per-langkah 0,5 m membuang tanjakan landai (kenaikan per titik < 0,5 m tidak pernah terhitung). Diganti histeresis 1 m (hitung dari titik terendah terakhir).
+- Bila GPX tanpa data elevasi (semua `<ele>` sama/tidak ada): tampil `–` (HUD + video), bukan 0. Field baru `Track.hasEle`.
+- Verifikasi: `tsc` + `next build`. Angka bisa beda dari Strava (koreksi elevasi mereka).
+- Files: `lib/gpx.ts`, `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (6)
 - **Fix bug peta freeze** saat ganti-ganti aksi (perlu refresh). Penyebab:
   1. Ganti gaya cepat → handler `once('style.load')` dobel/tertinggal → layer rute hilang → loop animasi berhenti. Fix: listener `style.load` permanen (idempoten), klik diabaikan saat `styling`, timeout 8 dtk balik ke gaya sebelumnya.

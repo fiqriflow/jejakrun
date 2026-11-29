@@ -1,5 +1,5 @@
 export type Pt = { lat: number; lon: number; ele: number; t: number; d: number; g: number; v: number; b: number };
-export type Track = { name: string; pts: Pt[]; dist: number; dur: number; gain: number; vlo: number; vhi: number };
+export type Track = { name: string; pts: Pt[]; dist: number; dur: number; gain: number; hasEle: boolean; vlo: number; vhi: number };
 export type Cur = { i: number; lat: number; lon: number; d: number; g: number; v: number; ele: number; b: number };
 
 const R = 6371000;
@@ -49,11 +49,14 @@ export function parseGpx(text: string): Track {
   const src = raw.filter((_, i) => i % step === 0 || i === raw.length - 1);
   const pts: Pt[] = src.map((p) => ({ ...p, t: (p.t - t0) / 1000, d: 0, g: 0, v: 0, b: 0 }));
 
-  let d = 0, g = 0;
+  // Naik = akumulasi dengan histeresis 1 m: hitung kenaikan dari titik terendah terakhir.
+  // (Ambang per-langkah 0,5 m membuat tanjakan landai tidak pernah terhitung -> selalu 0.)
+  let d = 0, g = 0, lo = pts[0].ele;
   for (let i = 1; i < pts.length; i++) {
     d += hav(pts[i - 1], pts[i]);
-    const de = pts[i].ele - pts[i - 1].ele;
-    if (de > 0.5) g += de;
+    const e = pts[i].ele;
+    if (e < lo) lo = e;
+    else if (e - lo >= 1) { g += e - lo; lo = e; }
     pts[i].d = d;
     pts[i].g = g;
   }
@@ -67,7 +70,7 @@ export function parseGpx(text: string): Track {
   }
   const s = pts.map((p) => p.v).sort((x, y) => x - y);
   const vlo = s[Math.floor(n * 0.1)], vhi = s[Math.floor(n * 0.9)];
-  return { name, pts, dist: d, dur: pts[n - 1].t, gain: g, vlo, vhi: vhi > vlo ? vhi : vlo + 1 };
+  return { name, pts, dist: d, dur: pts[n - 1].t, gain: g, hasEle: raw.some((p) => p.ele !== raw[0].ele), vlo, vhi: vhi > vlo ? vhi : vlo + 1 };
 }
 
 export function at(tr: Track, tt: number): Cur {
