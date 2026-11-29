@@ -2,6 +2,14 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (10)
+- Fitur: **Buat rute** (rencana lari). Klik peta tambah titik, antar titik dirutekan di jalan/jalur pejalan kaki (OSRM foot, `routing.openstreetmap.de`, override `NEXT_PUBLIC_ROUTING_URL`). Titik menempel ke jalan, bisa digeser, urungkan, hapus, loop, pilih pace, tombol Lokasiku. Hasil → `Track` (`trackFromCoords`: buang titik dobel, rapatkan ≤ ~25 m, waktu = jarak × pace, `hasEle=false`, warna seragam) → dimainkan seperti GPX.
+- Gagal rute → titik ditolak (tidak ada garis lurus).
+- Fix: `fmtPace` bisa tampil "5:60" (pembulatan detik terpisah dari menit) → bulatkan total detik dulu.
+- Fix: keterangan di penanda tidak lagi menampilkan "0 m" bila GPX/rute tanpa elevasi.
+- Verifikasi: cek sintaks TS + tes `trackFromCoords` di node. `next build` BELUM dijalankan (sandbox tanpa jaringan). Belum diuji visual; belum diuji CORS ke routing.openstreetmap.de dari browser.
+- Files: `lib/gpx.ts`, `components/TrackPlayer.tsx`, `.env.example`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (9)
 - Fitur: tombol **Posisi** (tengah / ikuti laju). Tengah = penanda dikunci di tengah (snap). Ikuti laju = kamera smoothing (lag sesuai kecepatan), pad 0.3 di mode ikuti. Nonaktif di mode "semua rute". Default: tengah.
 - Verifikasi: `tsc` + `next build`. Belum diuji visual.
@@ -65,5 +73,6 @@ Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 - PWA: `app/manifest.ts`, `public/sw.js` (cache `jejak-v2`), `RegisterSW.tsx`.
 
 ## Catatan / Ide
+- Rute gambar: elevasi belum ada (bisa pakai API elevasi), ekspor GPX rencana, simpan draf.
 - Belum ada tes otomatis.
 - Ekspor hanya real-time (tab harus aktif).

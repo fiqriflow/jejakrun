@@ -48,7 +48,11 @@ export function parseGpx(text: string): Track {
   const step = Math.max(1, Math.ceil(raw.length / 2000));
   const src = raw.filter((_, i) => i % step === 0 || i === raw.length - 1);
   const pts: Pt[] = src.map((p) => ({ ...p, t: (p.t - t0) / 1000, d: 0, g: 0, v: 0, b: 0 }));
+  return finish(name, pts, raw.some((p) => p.ele !== raw[0].ele));
+}
 
+/** Hitung jarak, naik, kecepatan, arah, rentang warna dari titik yang sudah punya lat/lon/ele/t. */
+function finish(name: string, pts: Pt[], hasEle: boolean): Track {
   // Naik = akumulasi dengan histeresis 1 m: hitung kenaikan dari titik terendah terakhir.
   // (Ambang per-langkah 0,5 m membuat tanjakan landai tidak pernah terhitung -> selalu 0.)
   let d = 0, g = 0, lo = pts[0].ele;
@@ -70,7 +74,33 @@ export function parseGpx(text: string): Track {
   }
   const s = pts.map((p) => p.v).sort((x, y) => x - y);
   const vlo = s[Math.floor(n * 0.1)], vhi = s[Math.floor(n * 0.9)];
-  return { name, pts, dist: d, dur: pts[n - 1].t, gain: g, hasEle: raw.some((p) => p.ele !== raw[0].ele), vlo, vhi: vhi > vlo ? vhi : vlo + 1 };
+  return { name, pts, dist: d, dur: pts[n - 1].t, gain: g, hasEle, vlo, vhi: vhi > vlo ? vhi : vlo + 1 };
+}
+
+/** Track dari rute gambar tangan (koordinat [lon, lat]) dengan pace tetap (detik/km). Tanpa data elevasi. */
+export function trackFromCoords(name: string, coords: number[][], paceSec: number): Track {
+  const raw: { lat: number; lon: number }[] = [];
+  for (const c of coords) {
+    const p = { lat: c[1], lon: c[0] };
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+    if (!raw.length || hav(raw[raw.length - 1], p) >= 0.5) raw.push(p);
+  }
+  if (raw.length < 2) throw new Error('Rute terlalu pendek.');
+  let total = 0;
+  for (let i = 1; i < raw.length; i++) total += hav(raw[i - 1], raw[i]);
+  // rapatkan titik (maks ~25 m) supaya penanda & arah kamera halus
+  const space = Math.max(15, total / 1800);
+  const dense = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    const a = raw[i - 1], b = raw[i], n = Math.max(1, Math.ceil(hav(a, b) / space));
+    for (let k = 1; k <= n; k++) dense.push({ lat: a.lat + (b.lat - a.lat) * (k / n), lon: a.lon + (b.lon - a.lon) * (k / n) });
+  }
+  const pts: Pt[] = dense.map((p) => ({ lat: p.lat, lon: p.lon, ele: 0, t: 0, d: 0, g: 0, v: 0, b: 0 }));
+  let dd = 0;
+  for (let i = 1; i < pts.length; i++) { dd += hav(pts[i - 1], pts[i]); pts[i].t = (dd * paceSec) / 1000; }
+  const tr = finish(name, pts, false);
+  const v0 = 1000 / paceSec;
+  return { ...tr, vlo: v0 * 0.8, vhi: v0 * 1.2 }; // kecepatan seragam -> satu warna
 }
 
 export function at(tr: Track, tt: number): Cur {
@@ -114,7 +144,8 @@ export function fmtT(sec: number) {
 }
 export function fmtPace(secPerKm: number) {
   if (!isFinite(secPerKm) || secPerKm <= 0 || secPerKm > 3600) return '–';
-  return `${Math.floor(secPerKm / 60)}:${String(Math.round(secPerKm % 60)).padStart(2, '0')}`;
+  const s = Math.round(secPerKm); // bulatkan total detik dulu (hindari "5:60")
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 export function demoGpx() {

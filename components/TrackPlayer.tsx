@@ -2,11 +2,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { at, demoGpx, fmtPace, fmtT, hav, kmMarks, lerpAngle, parseGpx, speedColor, type Cur, type Km, type Track } from '@/lib/gpx';
+import { at, demoGpx, fmtPace, fmtT, hav, kmMarks, lerpAngle, parseGpx, speedColor, trackFromCoords, type Cur, type Km, type Track } from '@/lib/gpx';
 
 const DUR = 30000; // ms animasi pada 1×
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
+const ROUTE_URL = process.env.NEXT_PUBLIC_ROUTING_URL || 'https://routing.openstreetmap.de/routed-foot/route/v1/foot';
+const PACES = [240, 270, 300, 330, 360, 390, 420, 480, 540, 600]; // detik/km
+type LL = [number, number];
+type DNode = { ll: LL; mk: maplibregl.Marker };
+
+/** Rute jalan kaki (OSRM profil foot) antar 2 titik; null bila tidak ada jalan / gagal. */
+async function routeFoot(a: LL, b: LL): Promise<LL[] | null> {
+  try {
+    const r = await fetch(`${ROUTE_URL}/${a[0]},${a[1]};${b[0]},${b[1]}?overview=full&geometries=geojson`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const c = j?.routes?.[0]?.geometry?.coordinates;
+    return Array.isArray(c) && c.length > 1 ? (c as LL[]) : null;
+  } catch { return null; }
+}
+const draftGeo = (c: number[][]): GeoJSON.GeoJSON => (c.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } } : EMPTY);
+
 const ICON_KEY = 'jejak.icon';
 const OPT_KEY = 'jejak.opts';
 const MK_KEY = 'jejak.marker';
@@ -22,7 +39,7 @@ type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: num
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
   P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string; lock: boolean;
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string; lock: boolean; draft: number[][];
 };
 
 type StyleId = 'osm' | 'liberty' | 'maptiler';
@@ -56,10 +73,13 @@ function addRouteLayers(map: maplibregl.Map) {
   map.addSource('route', { type: 'geojson', data: EMPTY });
   map.addSource('trail', { type: 'geojson', data: EMPTY });
   map.addSource('head', { type: 'geojson', data: EMPTY });
+  map.addSource('draft', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: line, paint: { 'line-color': '#fff', 'line-width': 10, 'line-opacity': 0.85 } });
   map.addLayer({ id: 'route', type: 'line', source: 'route', layout: line, paint: { 'line-color': '#94a3b8', 'line-width': 5 } });
   map.addLayer({ id: 'trail', type: 'line', source: 'trail', layout: line, filter: ['<=', ['get', 'i'], -1], paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
   map.addLayer({ id: 'head', type: 'line', source: 'head', layout: line, paint: { 'line-color': ['get', 'c'], 'line-width': 6 } });
+  map.addLayer({ id: 'draft-casing', type: 'line', source: 'draft', layout: line, paint: { 'line-color': '#fff', 'line-width': 9, 'line-opacity': 0.9 } });
+  map.addLayer({ id: 'draft', type: 'line', source: 'draft', layout: line, paint: { 'line-color': '#f97316', 'line-width': 5 } });
 }
 
 function setRouteData(map: maplibregl.Map, track: Track) {
@@ -205,10 +225,12 @@ export default function TrackPlayer() {
   const trackRef = useRef<Track | null>(null);
   const iconImg = useRef<HTMLImageElement | null>(null);
   const iconUrl = useRef<string | null>(null);
+  const draw = useRef<{ on: boolean; busy: boolean; nodes: DNode[]; segs: LL[][] }>({ on: false, busy: false, nodes: [], segs: [] });
+  const addRef = useRef<(ll: LL) => void>(() => {});
   const S = useRef<St>({
     P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
-    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '', lock: true,
+    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '', lock: true, draft: [],
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
@@ -228,6 +250,11 @@ export default function TrackPlayer() {
   const [fps, setFps] = useState<30 | 60>(60);
   const [prep, setPrep] = useState('');
   const [fit, setFit] = useState<{ w: number; h: number } | null>(null);
+  const [drawing, setDrawing] = useState(false);
+  const [dInfo, setDInfo] = useState({ n: 0, km: 0 });
+  const [dBusy, setDBusy] = useState(false);
+  const [loop, setLoop] = useState(false);
+  const [pace, setPace] = useState(360);
 
   const calcOv = useCallback(() => {
     const map = mapRef.current, tr = trackRef.current;
@@ -296,12 +323,18 @@ export default function TrackPlayer() {
       if (!map.getSource('route')) addRouteLayers(map);
       const tr = trackRef.current;
       if (tr) setRouteData(map, tr);
+      (map.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData(draftGeo(S.current.draft));
       const st = S.current;
       st.idx = -2; st.lc = ''; st.lh = ''; st.vs = null; st.street = ''; st.sc = ''; st.styling = false;
       if (styTo.current) { clearTimeout(styTo.current); styTo.current = null; }
       setReady(true);
     });
     map.on('resize', calcOv);
+    map.on('click', (e) => {
+      if (!draw.current.on) return;
+      if ((e.originalEvent.target as HTMLElement | null)?.closest?.('[data-node]')) return; // klik pada titik sendiri
+      addRef.current([e.lngLat.lng, e.lngLat.lat]);
+    });
     return () => { map.remove(); mapRef.current = null; kmRef.current = []; setReady(false); };
   }, [calcOv, applyIcon, styleMarker]);
 
@@ -387,7 +420,7 @@ export default function TrackPlayer() {
       }
       if (s.capT > 0) s.capT -= dt;
       if (now - s.sq > 500 && (s.playing || s.exp)) { s.sq = now; streetAt(map, s, cur.lon, cur.lat); }
-      const stat = s.capT > 0 ? s.cap : `${cur.v > 0.3 ? fmtPace(1000 / cur.v) : '–'} /km • ${Math.round(cur.ele)} m`;
+      const stat = s.capT > 0 ? s.cap : `${cur.v > 0.3 ? fmtPace(1000 / cur.v) : '–'} /km${tr.hasEle ? ` • ${Math.round(cur.ele)} m` : ''}`;
       s.txt = s.street ? `${s.street}\n${stat}` : stat;
       capRef.current?.setLngLat([cur.lon, cur.lat]);
       const ce = capRef.current?.getElement();
@@ -426,9 +459,122 @@ export default function TrackPlayer() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const loadTrack = (tr: Track) => {
+    if (draw.current.on) endDraw();
+    trackRef.current = tr; setTrack(tr); setMsg('');
+  };
   const loadText = (text: string) => {
-    try { const tr = parseGpx(text); trackRef.current = tr; setTrack(tr); setMsg(''); }
+    try { loadTrack(parseGpx(text)); }
     catch (e) { setMsg((e as Error).message); }
+  };
+
+  // ---- Buat rute: klik peta = titik; antar titik dirutekan lewat jalan/jalur pejalan kaki ----
+  const syncDraft = () => {
+    const d = draw.current, c: number[][] = d.segs.flat();
+    S.current.draft = c;
+    (mapRef.current?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData(draftGeo(c));
+    let m = 0;
+    for (let i = 1; i < c.length; i++) m += hav({ lat: c[i - 1][1], lon: c[i - 1][0] }, { lat: c[i][1], lon: c[i][0] });
+    setDInfo({ n: d.nodes.length, km: m / 1000 });
+  };
+  const lockDraw = async (fn: () => Promise<void>) => {
+    const d = draw.current;
+    if (d.busy) return;
+    d.busy = true; setDBusy(true);
+    try { await fn(); } finally { d.busy = false; setDBusy(false); }
+  };
+  const makeNode = (ll: LL): DNode => {
+    const el = document.createElement('div');
+    el.dataset.node = '1';
+    el.style.cssText = `width:20px;height:20px;border-radius:50%;background:${draw.current.nodes.length ? '#f97316' : '#16a34a'};border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.6);cursor:grab`;
+    const node: DNode = { ll, mk: new maplibregl.Marker({ element: el, draggable: true, subpixelPositioning: true }).setLngLat(ll).addTo(mapRef.current!) };
+    node.mk.on('dragend', () => { const p = node.mk.getLngLat(); void moveNode(node, [p.lng, p.lat]); });
+    return node;
+  };
+  const addNode = (ll: LL) => {
+    const d = draw.current;
+    if (d.busy || !mapRef.current) return;
+    void lockDraw(async () => {
+      const prev = d.nodes[d.nodes.length - 1];
+      if (!prev) { d.nodes.push(makeNode(ll)); syncDraft(); return; }
+      const seg = await routeFoot(prev.ll, ll);
+      if (!seg) { setMsg('Tidak ada jalan yang bisa dilalui ke titik itu (atau layanan rute gagal). Klik lebih dekat ke jalan.'); return; }
+      prev.ll = seg[0]; prev.mk.setLngLat(seg[0]); // titik menempel ke jalan
+      d.segs.push(seg);
+      d.nodes.push(makeNode(seg[seg.length - 1]));
+      setMsg(''); syncDraft();
+    });
+  };
+  const moveNode = async (node: DNode, ll: LL) => {
+    const d = draw.current, i = d.nodes.indexOf(node);
+    if (d.busy || i < 0) { node.mk.setLngLat(node.ll); return; }
+    await lockDraw(async () => {
+      const pv = i > 0 ? await routeFoot(d.nodes[i - 1].ll, ll) : undefined;
+      const nx = i < d.nodes.length - 1 ? await routeFoot(ll, d.nodes[i + 1].ll) : undefined;
+      if (pv === null || nx === null) { node.mk.setLngLat(node.ll); setMsg('Tidak ada jalan yang bisa dilalui ke titik itu.'); return; }
+      if (pv) { d.segs[i - 1] = pv; node.ll = pv[pv.length - 1]; }
+      if (nx) { d.segs[i] = nx; if (!pv) node.ll = nx[0]; }
+      if (!pv && !nx) node.ll = ll;
+      node.mk.setLngLat(node.ll);
+      setMsg(''); syncDraft();
+    });
+  };
+  useEffect(() => { addRef.current = addNode; });
+  const undoNode = () => {
+    const d = draw.current;
+    if (d.busy) return;
+    d.nodes.pop()?.mk.remove(); d.segs.pop(); setMsg(''); syncDraft();
+  };
+  const clearDraft = () => {
+    const d = draw.current;
+    if (d.busy) return;
+    d.nodes.forEach((n) => n.mk.remove()); d.nodes = []; d.segs = []; setMsg(''); syncDraft();
+  };
+  const startDraw = () => {
+    const map = mapRef.current, s = S.current;
+    if (!map || s.styling || s.exp) return;
+    s.playing = false; setPlaying(false);
+    trackRef.current = null; setTrack(null);
+    kmRef.current.forEach((m) => m.mk.remove()); kmRef.current = [];
+    markerRef.current!.getElement().style.display = 'none';
+    capRef.current!.getElement().style.display = 'none';
+    for (const id of ['route', 'trail', 'head']) (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY);
+    map.easeTo({ pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 400 });
+    map.getCanvas().style.cursor = 'crosshair';
+    draw.current.on = true; setDrawing(true); setMsg('');
+  };
+  const endDraw = () => {
+    const d = draw.current;
+    d.nodes.forEach((n) => n.mk.remove()); d.nodes = []; d.segs = []; d.on = false;
+    S.current.draft = [];
+    (mapRef.current?.getSource('draft') as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY);
+    if (mapRef.current) mapRef.current.getCanvas().style.cursor = '';
+    setDrawing(false); setDInfo({ n: 0, km: 0 }); setMsg('');
+  };
+  const finishDraw = () => {
+    const d = draw.current;
+    if (d.busy) return;
+    if (d.nodes.length < 2) { setMsg('Tambah minimal 2 titik.'); return; }
+    void lockDraw(async () => {
+      let c: number[][] = d.segs.flat();
+      if (loop) {
+        const back = await routeFoot(d.nodes[d.nodes.length - 1].ll, d.nodes[0].ll);
+        if (!back) { setMsg('Tidak ada jalan untuk kembali ke titik awal.'); return; }
+        c = c.concat(back);
+      }
+      try {
+        const tr = trackFromCoords('', c, pace);
+        tr.name = `Rute rencana • ${(tr.dist / 1000).toFixed(1).replace('.', ',')} km`;
+        endDraw(); loadTrack(tr);
+      } catch (e) { setMsg((e as Error).message); }
+    });
+  };
+  const locate = () => {
+    if (!navigator.geolocation) { setMsg('Geolokasi tidak didukung browser ini.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => mapRef.current?.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 15 }),
+      () => setMsg('Lokasi tidak bisa diakses. Geser peta manual.'),
+    );
   };
   const readFile = (f?: File) => { if (f) f.text().then(loadText).catch(() => setMsg('Gagal membaca file.')); };
 
@@ -593,7 +739,7 @@ export default function TrackPlayer() {
         >
           <div ref={boxRef} className="h-full w-full" />
         </div>
-        {!track && (
+        {!track && !drawing && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-slate-900/85 p-6 text-center">
             <h1 className="text-3xl font-bold tracking-tight">Jejak</h1>
             <p className="max-w-sm text-slate-300">Tarik file .gpx ke sini. Di Strava: buka aktivitas, titik tiga, Export GPX. File diproses di browser.</p>
@@ -603,6 +749,7 @@ export default function TrackPlayer() {
                 <input type="file" accept=".gpx,application/gpx+xml,text/xml" className="hidden" onChange={(e) => readFile(e.target.files?.[0])} />
               </label>
               <button className={btn} disabled={!ready} onClick={() => loadText(demoGpx())}>Coba rute contoh</button>
+              <button className={btn} disabled={!ready} onClick={startDraw}>Buat rute</button>
             </div>
             {msg && <p className="text-sm text-red-400">{msg}</p>}
           </div>
@@ -640,6 +787,7 @@ export default function TrackPlayer() {
             <button className={btn} onClick={() => setRatio(ratio === '16:9' ? '9:16' : '16:9')}>Rasio: {ratio}</button>
             <button className={btn} onClick={() => setFps(fps === 60 ? 30 : 60)}>FPS: {fps}</button>
             <button className={btn} onClick={doExport}>Ekspor video 1080p</button>
+            <button className={btn} onClick={startDraw}>Buat rute baru</button>
             <label className={`${btn} cursor-pointer`}>
               Ganti file
               <input type="file" accept=".gpx,application/gpx+xml,text/xml" className="hidden" onChange={(e) => readFile(e.target.files?.[0])} />
@@ -654,6 +802,29 @@ export default function TrackPlayer() {
             </label>
           </div>
           <p className="mt-2 text-xs text-slate-400">Ikon sendiri: PNG transparan 256×256 px (rasio 1:1). Titik tengah gambar = posisi di rute.</p>
+          {msg && <p className="mt-2 text-sm text-red-400">{msg}</p>}
+        </div>
+      )}
+
+      {drawing && (
+        <div className="z-10 border-t border-slate-800 bg-slate-900 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <p className="mb-2 text-sm text-slate-300">
+            Klik peta untuk tambah titik, seret titik untuk geser. Rute mengikuti jalan/jalur pejalan kaki. {dInfo.n} titik • {dInfo.km.toFixed(2).replace('.', ',')} km{dBusy ? ' • mencari rute…' : ''}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button className={btn} onClick={locate}>Lokasiku</button>
+            <button className={btn} disabled={dBusy || !dInfo.n} onClick={undoNode}>Urungkan</button>
+            <button className={btn} disabled={dBusy || !dInfo.n} onClick={clearDraft}>Hapus semua</button>
+            <button className={loop ? on : btn} onClick={() => setLoop(!loop)}>Balik ke awal: {loop ? 'ya' : 'tidak'}</button>
+            <label className="flex items-center gap-2 text-sm">
+              Pace
+              <select className="rounded-lg border border-slate-600 bg-slate-900 px-2 py-2" value={pace} onChange={(e) => setPace(Number(e.target.value))}>
+                {PACES.map((p) => <option key={p} value={p}>{fmtPace(p)} /km</option>)}
+              </select>
+            </label>
+            <button className={`${btn} bg-white text-slate-900 hover:bg-slate-200`} disabled={dBusy || dInfo.n < 2} onClick={finishDraw}>Selesai, putar</button>
+            <button className={btn} onClick={endDraw}>Batal</button>
+          </div>
           {msg && <p className="mt-2 text-sm text-red-400">{msg}</p>}
         </div>
       )}
