@@ -22,7 +22,7 @@ type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: num
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
   P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number;
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean;
 };
 
 type StyleId = 'osm' | 'liberty' | 'maptiler';
@@ -154,6 +154,8 @@ function drawAttribution(c: CanvasRenderingContext2D, W: number, H: number, sty:
   c.restore();
 }
 
+const fin = (c: Cam) => [c.lng, c.lat, c.zoom, c.bearing, c.pitch, c.pad].every(Number.isFinite);
+
 function segDist(px: number, py: number, a: number[], b: number[], kx: number) {
   const ax = (a[0] - px) * kx, ay = a[1] - py, bx = (b[0] - px) * kx, by = b[1] - py;
   const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
@@ -196,6 +198,7 @@ export default function TrackPlayer() {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const capRef = useRef<maplibregl.Marker | null>(null);
+  const styTo = useRef<ReturnType<typeof setTimeout> | null>(null);
   const kmRef = useRef<KmMk[]>([]);
   const trackRef = useRef<Track | null>(null);
   const iconImg = useRef<HTMLImageElement | null>(null);
@@ -203,7 +206,7 @@ export default function TrackPlayer() {
   const S = useRef<St>({
     P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
-    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0,
+    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false,
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
@@ -231,7 +234,8 @@ export default function TrackPlayer() {
     const c = map.cameraForBounds(b, { padding: { top: 70, bottom: 70, left: 40, right: 40 } });
     if (c && c.center) {
       const ll = maplibregl.LngLat.convert(c.center);
-      S.current.ov = { lng: ll.lng, lat: ll.lat, zoom: c.zoom ?? 12, bearing: 0, pitch: 0, pad: 0 };
+      const ov = { lng: ll.lng, lat: ll.lat, zoom: c.zoom ?? 12, bearing: 0, pitch: 0, pad: 0 };
+      if (fin(ov)) S.current.ov = ov; // ukuran peta 0/terlalu kecil bisa menghasilkan NaN -> kamera macet
     }
   }, []);
 
@@ -284,7 +288,16 @@ export default function TrackPlayer() {
       if (choice === 'flow') { applyIcon(FLOW_SRC); setMk('flow'); }
       else if (choice === 'custom' && saved) { applyIcon(saved); setMk('custom'); }
     } catch { /* abaikan */ }
-    map.on('load', () => { addRouteLayers(map); setReady(true); });
+    // listener tetap: dipakai untuk load awal DAN tiap ganti gaya (setStyle menghapus layer rute)
+    map.on('style.load', () => {
+      if (!map.getSource('route')) addRouteLayers(map);
+      const tr = trackRef.current;
+      if (tr) setRouteData(map, tr);
+      const st = S.current;
+      st.idx = -2; st.vs = null; st.street = ''; st.sc = ''; st.styling = false;
+      if (styTo.current) { clearTimeout(styTo.current); styTo.current = null; }
+      setReady(true);
+    });
     map.on('resize', calcOv);
     return () => { map.remove(); mapRef.current = null; kmRef.current = []; setReady(false); };
   }, [calcOv, applyIcon, styleMarker]);
@@ -336,7 +349,7 @@ export default function TrackPlayer() {
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const map = mapRef.current, tr = trackRef.current, s = S.current;
-      if (!map || !tr || !map.getSource('head')) return;
+      if (!map || !tr || s.styling || !map.getSource('head')) return;
       const dt = s.last ? Math.min((now - s.last) / 1000, 0.1) : 0;
       s.last = now;
       if (s.playing) {
@@ -374,7 +387,8 @@ export default function TrackPlayer() {
       if (ce && ce.textContent !== s.txt) ce.textContent = s.txt;
 
       const cam = s.cam, t = camTarget(s, cur);
-      if (cam && t && !s.warm) {
+      if (cam && t && fin(t) && !s.warm) {
+        if (!fin(cam)) Object.assign(cam, t);
         const k = 1 - Math.exp(-dt * 3.2), kb = 1 - Math.exp(-dt * 2);
         // penanda dikunci di tengah layar (peta yang bergerak); hanya terbang halus saat jarak jauh (awal/ganti mode)
         if (s.mode !== 'all' && hav({ lat: cam.lat, lon: cam.lng }, { lat: t.lat, lon: t.lng }) < 40) { cam.lng = t.lng; cam.lat = t.lat; }
@@ -412,20 +426,22 @@ export default function TrackPlayer() {
     s.playing = !s.playing; setPlaying(s.playing);
   };
   const pickStyle = () => {
-    const map = mapRef.current;
-    if (!map) return;
-    const i = STYLES.findIndex((x) => x.id === S.current.sty);
-    const n = STYLES[(i + 1) % STYLES.length].id;
-    S.current.sty = n; setSty(n);
-    try { localStorage.setItem(STY_KEY, n); } catch { /* abaikan */ }
-    map.setStyle(mapStyle(n));
-    map.once('style.load', () => {
-      addRouteLayers(map);
-      const tr = trackRef.current;
-      if (tr) setRouteData(map, tr);
-      S.current.idx = -2; // paksa filter trail dihitung ulang
-      S.current.vs = null; S.current.street = ''; S.current.sc = '';
-    });
+    const map = mapRef.current, st = S.current;
+    if (!map || st.styling || st.exp) return; // abaikan klik saat gaya masih memuat / merekam
+    const prev = st.sty;
+    const next = STYLES[(STYLES.findIndex((x) => x.id === prev) + 1) % STYLES.length].id;
+    const apply = (id: StyleId, canRevert: boolean) => {
+      st.styling = true; st.sty = id; setSty(id);
+      try { localStorage.setItem(STY_KEY, id); } catch { /* abaikan */ }
+      map.setStyle(mapStyle(id));
+      if (styTo.current) clearTimeout(styTo.current);
+      styTo.current = setTimeout(() => {
+        if (!st.styling) return;
+        if (canRevert) { setMsg('Gaya peta gagal dimuat, kembali ke sebelumnya.'); apply(prev, false); }
+        else st.styling = false; // menyerah: jangan bekukan animasi
+      }, 8000);
+    };
+    apply(next, true);
   };
   const cycleCam = () => {
     const order: Mode[] = ['follow', 'bird', 'all'];
@@ -436,7 +452,7 @@ export default function TrackPlayer() {
 
   const doExport = async () => {
     const map = mapRef.current, tr = trackRef.current, wrap = wrapRef.current, s = S.current;
-    if (!map || !tr || !wrap || s.exp) return;
+    if (!map || !tr || !wrap || s.exp || s.styling) return;
     const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
     const mime = typeof MediaRecorder === 'undefined' ? undefined : types.find((t) => MediaRecorder.isTypeSupported(t));
     if (!mime) { setMsg('Browser ini tidak mendukung perekaman video.'); return; }

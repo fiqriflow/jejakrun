@@ -24,6 +24,7 @@ Buka http://localhost:3000, tarik file `.gpx` dari Strava (Export GPX).
 
 ## Peta
 - Tombol **Peta** ganti gaya (disimpan): OSM, Liberty (OpenFreeMap, gratis tanpa key, mirip Google), MapTiler (muncul bila key diisi). Atribusi di video ikut gaya terpilih.
+- Ganti gaya diabaikan selama gaya sebelumnya masih memuat; bila gagal >8 dtk otomatis kembali ke gaya sebelumnya.
 - Tanpa env: tile OSM (jangan dipakai trafik tinggi, ada kebijakan pemakaian).
 - Produksi: isi `NEXT_PUBLIC_MAPTILER_KEY` di Vercel (tile mendukung CORS, wajib untuk ekspor video).
 

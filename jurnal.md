@@ -2,6 +2,14 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (6)
+- **Fix bug peta freeze** saat ganti-ganti aksi (perlu refresh). Penyebab:
+  1. Ganti gaya cepat → handler `once('style.load')` dobel/tertinggal → layer rute hilang → loop animasi berhenti. Fix: listener `style.load` permanen (idempoten), klik diabaikan saat `styling`, timeout 8 dtk balik ke gaya sebelumnya.
+  2. Ukuran peta kecil/0 (ganti rasio) → `cameraForBounds` NaN → kamera NaN selamanya. Fix: `fin()` cek nilai terbatas di `calcOv` dan loop kamera; kamera NaN di-reset ke target.
+- Ekspor diblok saat gaya masih memuat.
+- Verifikasi: `tsc` + `next build`. Belum diuji visual.
+- Files: `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (5)
 - Perubahan kamera: penanda selalu di **tengah layar** (mode ikuti pad 0.3 → 0; posisi kamera di-snap ke pelari bila jarak < 40 m, tanpa lag). Terbang halus tetap dipakai saat awal/ganti mode.
 - Verifikasi: `tsc` + `next build`. Belum diuji visual.
