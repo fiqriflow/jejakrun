@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { at, demoGpx, fmtPace, fmtT, kmMarks, lerpAngle, parseGpx, speedColor, type Cur, type Km, type Track } from '@/lib/gpx';
+import { at, demoGpx, fmtPace, fmtT, hav, kmMarks, lerpAngle, parseGpx, speedColor, type Cur, type Km, type Track } from '@/lib/gpx';
 
 const DUR = 30000; // ms animasi pada 1×
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
@@ -80,7 +80,7 @@ function camTarget(s: St, cur: Cur): Cam | null {
     return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - 1, bearing: 0, pitch: 0, pad: 0 };
   }
   if (s.mode === 'follow') {
-    return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - Math.min(1.3, Math.max(0, cur.v - 2) * 0.2), bearing: cur.b, pitch: 62, pad: 0.3 };
+    return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - Math.min(1.3, Math.max(0, cur.v - 2) * 0.2), bearing: cur.b, pitch: 62, pad: 0 };
   }
   return s.ov;
 }
@@ -376,7 +376,9 @@ export default function TrackPlayer() {
       const cam = s.cam, t = camTarget(s, cur);
       if (cam && t && !s.warm) {
         const k = 1 - Math.exp(-dt * 3.2), kb = 1 - Math.exp(-dt * 2);
-        cam.lng += (t.lng - cam.lng) * k; cam.lat += (t.lat - cam.lat) * k;
+        // penanda dikunci di tengah layar (peta yang bergerak); hanya terbang halus saat jarak jauh (awal/ganti mode)
+        if (s.mode !== 'all' && hav({ lat: cam.lat, lon: cam.lng }, { lat: t.lat, lon: t.lng }) < 40) { cam.lng = t.lng; cam.lat = t.lat; }
+        else { cam.lng += (t.lng - cam.lng) * k; cam.lat += (t.lat - cam.lat) * k; }
         cam.zoom += (t.zoom - cam.zoom) * k; cam.pitch += (t.pitch - cam.pitch) * k; cam.pad += (t.pad - cam.pad) * k;
         cam.bearing = lerpAngle(cam.bearing, t.bearing, kb);
         map.jumpTo({

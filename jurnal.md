@@ -2,6 +2,11 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (5)
+- Perubahan kamera: penanda selalu di **tengah layar** (mode ikuti pad 0.3 → 0; posisi kamera di-snap ke pelari bila jarak < 40 m, tanpa lag). Terbang halus tetap dipakai saat awal/ganti mode.
+- Verifikasi: `tsc` + `next build`. Belum diuji visual.
+- Files: `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (4)
 - Fitur: **nama jalan** di popup keterangan (baris 1 nama jalan, baris 2 pace/elevasi/info km). Sumber: `querySourceFeatures` layer `transportation_name` (OpenMapTiles), jarak terdekat < 40 m, perlu 2 hasil sama berturut-turut (anti kedip), cek tiap 0,5 dtk.
 - Gaya peta default tanpa key MapTiler sekarang **Liberty** (OSM raster tidak punya nama jalan).
