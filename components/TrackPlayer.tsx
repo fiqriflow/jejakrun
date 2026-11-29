@@ -27,6 +27,9 @@ const draftGeo = (c: number[][]): GeoJSON.GeoJSON => (c.length > 1 ? { type: 'Fe
 const ICON_KEY = 'jejak.icon';
 const OPT_KEY = 'jejak.opts';
 const MK_KEY = 'jejak.marker';
+const INFO_KEY = 'jejak.info';
+type Info = 'dot' | 'tr' | 'off';
+const INFOS: { id: Info; n: string }[] = [{ id: 'dot', n: 'di penanda' }, { id: 'tr', n: 'pojok kanan atas' }, { id: 'off', n: 'sembunyi' }];
 const FLOW_SRC = '/markers/flow.png';
 const dotCss = (k: number) => `width:${22 * k}px;height:${22 * k}px;border-radius:50%;background:#2563eb;border:${3 * k}px solid #fff;box-shadow:0 0 0 ${6 * k}px rgba(37,99,235,.25),0 2px 6px rgba(0,0,0,.4)`;
 const iconCss = (u: string, k: number) => `width:${64 * k}px;height:${64 * k}px;background:url("${u}") center/contain no-repeat;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))`;
@@ -39,7 +42,7 @@ type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: num
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
   P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string; lock: boolean; draft: number[][];
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string; lock: boolean; draft: number[][]; cm: Info;
 };
 
 type StyleId = 'osm' | 'liberty' | 'maptiler';
@@ -165,6 +168,20 @@ function drawCallout(c: CanvasRenderingContext2D, x: number, yBottom: number, tx
   c.restore();
 }
 
+/** Keterangan tetap di pojok kanan atas (margin & ukuran sama dengan overlay DOM, dikali f). */
+function drawInfoTR(c: CanvasRenderingContext2D, W: number, txt: string, f: number) {
+  const lines = txt.split('\n');
+  c.save();
+  c.font = `700 ${13 * f}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'center';
+  const w = Math.max(...lines.map((l) => c.measureText(l).width)) + 20 * f, h = (lines.length * 18 + 10) * f;
+  const x = W - 12 * f - w, y = 12 * f;
+  c.fillStyle = 'rgba(15,23,42,.9)';
+  c.beginPath(); c.roundRect(x, y, w, h, 10 * f); c.fill();
+  c.fillStyle = '#fff';
+  lines.forEach((l, i) => c.fillText(l, x + w / 2, y + (14 + i * 18) * f));
+  c.restore();
+}
+
 /** Atribusi peta wajib tampil; kontrol DOM tidak ikut tertangkap di video. */
 function drawAttribution(c: CanvasRenderingContext2D, W: number, H: number, sty: StyleId) {
   const txt = STYLES.find((x) => x.id === sty)?.attr ?? '';
@@ -227,10 +244,11 @@ export default function TrackPlayer() {
   const iconUrl = useRef<string | null>(null);
   const draw = useRef<{ on: boolean; busy: boolean; nodes: DNode[]; segs: LL[][] }>({ on: false, busy: false, nodes: [], segs: [] });
   const addRef = useRef<(ll: LL) => void>(() => {});
+  const infoRef = useRef<HTMLDivElement>(null);
   const S = useRef<St>({
     P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
-    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '', lock: true, draft: [],
+    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '', lock: true, draft: [], cm: 'dot',
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
@@ -255,6 +273,7 @@ export default function TrackPlayer() {
   const [dBusy, setDBusy] = useState(false);
   const [loop, setLoop] = useState(false);
   const [pace, setPace] = useState(360);
+  const [cm, setCm] = useState<Info>('dot');
 
   const calcOv = useCallback(() => {
     const map = mapRef.current, tr = trackRef.current;
@@ -293,6 +312,10 @@ export default function TrackPlayer() {
       if (STYLES.some((x) => x.id === sv)) sty0 = sv as StyleId;
     } catch { /* abaikan */ }
     S.current.sty = sty0; setSty(sty0);
+    try {
+      const iv = localStorage.getItem(INFO_KEY);
+      if (INFOS.some((x) => x.id === iv)) { S.current.cm = iv as Info; setCm(iv as Info); }
+    } catch { /* abaikan */ }
     const map = new maplibregl.Map({
       container: boxRef.current!, style: mapStyle(sty0), center: [110, -2], zoom: 4,
       attributionControl: { compact: true }, canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -419,12 +442,15 @@ export default function TrackPlayer() {
         s.kmDone = done;
       }
       if (s.capT > 0) s.capT -= dt;
-      if (now - s.sq > 500 && (s.playing || s.exp)) { s.sq = now; streetAt(map, s, cur.lon, cur.lat); }
+      if (s.cm !== 'off' && now - s.sq > 500 && (s.playing || s.exp)) { s.sq = now; streetAt(map, s, cur.lon, cur.lat); }
       const stat = s.capT > 0 ? s.cap : `${cur.v > 0.3 ? fmtPace(1000 / cur.v) : '–'} /km${tr.hasEle ? ` • ${Math.round(cur.ele)} m` : ''}`;
       s.txt = s.street ? `${s.street}\n${stat}` : stat;
       capRef.current?.setLngLat([cur.lon, cur.lat]);
-      const ce = capRef.current?.getElement();
-      if (ce && ce.textContent !== s.txt) ce.textContent = s.txt;
+      // keterangan: di atas penanda (dot), tetap di pojok kanan atas (tr), atau sembunyi (off)
+      const ce = capRef.current?.getElement(), ie = infoRef.current;
+      const dd = s.cm === 'dot' ? 'block' : 'none', di = s.cm === 'tr' ? 'block' : 'none';
+      if (ce) { if (ce.style.display !== dd) ce.style.display = dd; if (s.cm === 'dot' && ce.textContent !== s.txt) ce.textContent = s.txt; }
+      if (ie) { if (ie.style.display !== di) ie.style.display = di; if (s.cm === 'tr' && ie.textContent !== s.txt) ie.textContent = s.txt; }
 
       const cam = s.cam, t = camTarget(s, cur);
       if (cam && t && fin(t) && !s.warm) {
@@ -607,6 +633,11 @@ export default function TrackPlayer() {
     const m = order[(order.indexOf(S.current.mode) + 1) % order.length];
     S.current.mode = m; setCamMode(m);
   };
+  const cycleInfo = () => {
+    const n = INFOS[(INFOS.findIndex((x) => x.id === S.current.cm) + 1) % INFOS.length];
+    S.current.cm = n.id; setCm(n.id);
+    try { localStorage.setItem(INFO_KEY, n.id); } catch { /* abaikan */ }
+  };
   const cycleSpeed = () => { const m = SPEEDS[(SPEEDS.indexOf(S.current.mult) + 1) % SPEEDS.length]; S.current.mult = m; setMult(m); };
 
   const doExport = async () => {
@@ -658,7 +689,8 @@ export default function TrackPlayer() {
       const pt = map.project(s.pos);
       kmRef.current.forEach((m, i) => { const q = map.project([m.lon, m.lat]); drawKm(c, q.x * f, q.y * sy, m.k, i < s.kmDone, f); });
       drawMarker(c, pt.x * f, pt.y * sy, iconImg.current, s.msz * f);
-      drawCallout(c, pt.x * f, pt.y * sy - ((iconUrl.current ? 32 : 14) * s.msz + 8) * f, s.txt, f);
+      if (s.cm === 'dot') drawCallout(c, pt.x * f, pt.y * sy - ((iconUrl.current ? 32 : 14) * s.msz + 8) * f, s.txt, f);
+      else if (s.cm === 'tr') drawInfoTR(c, W, s.txt, f);
       drawHud(c, s.hud, tr.name, H, ratio === '9:16' ? 150 : 40);
       drawAttribution(c, W, H, s.sty);
     };
@@ -738,6 +770,7 @@ export default function TrackPlayer() {
           style={fit ? { width: fit.w, height: fit.h, transform: 'translate(-50%, -50%)' } : { inset: 0 }}
         >
           <div ref={boxRef} className="h-full w-full" />
+          <div ref={infoRef} className="pointer-events-none absolute right-3 top-3 z-10 whitespace-pre rounded-[10px] bg-slate-900/90 px-2.5 py-[5px] text-center text-[13px] font-bold leading-[18px] text-white" style={{ display: 'none' }} />
         </div>
         {!track && !drawing && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-slate-900/85 p-6 text-center">
@@ -782,6 +815,7 @@ export default function TrackPlayer() {
             <button className={btn} onClick={cycleCam}>{camMode === 'follow' ? 'Kamera: ikuti' : camMode === 'bird' ? 'Kamera: bird eye' : 'Kamera: semua rute'}</button>
             <button className={btn} disabled={camMode === 'all'} onClick={pickZoom}>Zoom: {ZOOMS[zi].n}</button>
             <button className={btn} onClick={pickMsz}>Ukuran: {MSIZES[mi].n}</button>
+            <button className={btn} onClick={cycleInfo}>Info: {INFOS.find((x) => x.id === cm)?.n}</button>
             <button className={btn} disabled={camMode === 'all'} onClick={toggleLock}>Posisi: {lock ? 'tengah' : 'ikuti laju'}</button>
             <button className={btn} onClick={pickStyle}>Peta: {STYLES.find((x) => x.id === sty)?.n}</button>
             <button className={btn} onClick={() => setRatio(ratio === '16:9' ? '9:16' : '16:9')}>Rasio: {ratio}</button>

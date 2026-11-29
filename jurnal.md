@@ -2,6 +2,12 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (11)
+- Fitur: tombol **Info** siklus 3 mode keterangan (nama jalan, pace/elevasi, info km): di penanda (lama) / tetap pojok kanan atas / sembunyi. Pilihan disimpan (`jejak.info`). Mode pojok = overlay DOM di dalam bingkai preview + `drawInfoTR()` di kanvas video (margin 12 px × skala), jadi sama di 16:9 dan 9:16. Mode sembunyi juga menghentikan pencarian nama jalan.
+- Titik km di rute tidak ikut diatur tombol ini (tetap tampil).
+- Verifikasi: cek sintaks TS. `next build` belum dijalankan (sandbox tanpa jaringan). Belum diuji visual.
+- Files: `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (10)
 - Fitur: **Buat rute** (rencana lari). Klik peta tambah titik, antar titik dirutekan di jalan/jalur pejalan kaki (OSRM foot, `routing.openstreetmap.de`, override `NEXT_PUBLIC_ROUTING_URL`). Titik menempel ke jalan, bisa digeser, urungkan, hapus, loop, pilih pace, tombol Lokasiku. Hasil → `Track` (`trackFromCoords`: buang titik dobel, rapatkan ≤ ~25 m, waktu = jarak × pace, `hasEle=false`, warna seragam) → dimainkan seperti GPX.
 - Gagal rute → titik ditolak (tidak ada garis lurus).
