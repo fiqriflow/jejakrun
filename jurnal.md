@@ -2,6 +2,11 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (8)
+- **Fix penanda geter saat jeda**: (1) `Marker` MapLibre membulatkan posisi ke piksel bulat, sedangkan penanda dikunci di tengah layar (bisa jatuh di .5 px) → loncat 1 px bolak-balik. Fix: `subpixelPositioning: true` di semua marker. (2) `jumpTo` dan `head.setData` dipanggil tiap frame walau tidak ada perubahan → sekarang hanya bila nilai berubah (cache `lc`/`lh`).
+- Verifikasi: `tsc` + `next build`. Belum diuji visual.
+- Files: `components/TrackPlayer.tsx`, `jurnal.md`
+
 ## 2026-11-29 (7)
 - **Fix "m naik" selalu 0**: ambang per-langkah 0,5 m membuang tanjakan landai (kenaikan per titik < 0,5 m tidak pernah terhitung). Diganti histeresis 1 m (hitung dari titik terendah terakhir).
 - Bila GPX tanpa data elevasi (semua `<ele>` sama/tidak ada): tampil `–` (HUD + video), bukan 0. Field baru `Track.hasEle`.

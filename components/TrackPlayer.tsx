@@ -22,7 +22,7 @@ type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: num
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
   P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean;
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string;
 };
 
 type StyleId = 'osm' | 'liberty' | 'maptiler';
@@ -208,7 +208,7 @@ export default function TrackPlayer() {
   const S = useRef<St>({
     P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
-    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false,
+    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '',
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
@@ -272,10 +272,10 @@ export default function TrackPlayer() {
     mapRef.current = map;
     const el = document.createElement('div');
     el.style.cssText = dotCss(1) + ';display:none';
-    markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([0, 0]).addTo(map);
+    markerRef.current = new maplibregl.Marker({ element: el, subpixelPositioning: true }).setLngLat([0, 0]).addTo(map);
     const ce = document.createElement('div');
     ce.style.cssText = 'display:none;pointer-events:none;white-space:pre;text-align:center;line-height:18px;background:rgba(15,23,42,.88);color:#fff;font:700 13px system-ui,sans-serif;padding:5px 10px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.4)';
-    capRef.current = new maplibregl.Marker({ element: ce, anchor: 'bottom', offset: [0, -24] }).setLngLat([0, 0]).addTo(map);
+    capRef.current = new maplibregl.Marker({ element: ce, anchor: 'bottom', offset: [0, -24], subpixelPositioning: true }).setLngLat([0, 0]).addTo(map);
     try {
       const o = JSON.parse(localStorage.getItem(OPT_KEY) || 'null');
       if (Array.isArray(o) && ZOOMS[o[0]] && MSIZES[o[1]]) {
@@ -296,7 +296,7 @@ export default function TrackPlayer() {
       const tr = trackRef.current;
       if (tr) setRouteData(map, tr);
       const st = S.current;
-      st.idx = -2; st.vs = null; st.street = ''; st.sc = ''; st.styling = false;
+      st.idx = -2; st.lc = ''; st.lh = ''; st.vs = null; st.street = ''; st.sc = ''; st.styling = false;
       if (styTo.current) { clearTimeout(styTo.current); styTo.current = null; }
       setReady(true);
     });
@@ -333,11 +333,11 @@ export default function TrackPlayer() {
       const el = document.createElement('div');
       el.textContent = String(m.k);
       el.style.cssText = 'pointer-events:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#f97316;color:#fff;border:2px solid #fff;font:700 11px system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.5)';
-      return { ...m, el, mk: new maplibregl.Marker({ element: el }).setLngLat([m.lon, m.lat]).addTo(map) };
+      return { ...m, el, mk: new maplibregl.Marker({ element: el, subpixelPositioning: true }).setLngLat([m.lon, m.lat]).addTo(map) };
     });
     calcOv();
     const s = S.current;
-    s.P = 0; s.idx = -1; s.playing = false; s.last = 0; s.exp = null; s.kmDone = 0; s.capT = 0; s.street = ''; s.sc = '';
+    s.P = 0; s.idx = -1; s.playing = false; s.last = 0; s.exp = null; s.kmDone = 0; s.capT = 0; s.street = ''; s.sc = ''; s.lc = ''; s.lh = '';
     s.cam = s.ov ? { ...s.ov } : null; // mulai dari overview, lalu terbang masuk ke mode ikuti
     if (s.cam) map.jumpTo({ center: [s.cam.lng, s.cam.lat], zoom: s.cam.zoom, bearing: 0, pitch: 0 });
     setPlaying(false);
@@ -361,10 +361,14 @@ export default function TrackPlayer() {
       const cur = at(tr, s.P * tr.dur);
       if (cur.i !== s.idx) { s.idx = cur.i; map.setFilter('trail', ['<=', ['get', 'i'], cur.i]); }
       const a0 = tr.pts[cur.i];
-      (map.getSource('head') as maplibregl.GeoJSONSource).setData({
-        type: 'Feature', properties: { c: speedColor(cur.v, tr) },
-        geometry: { type: 'LineString', coordinates: [[a0.lon, a0.lat], [cur.lon, cur.lat]] },
-      });
+      const hk = `${cur.i}|${cur.lon}|${cur.lat}`;
+      if (hk !== s.lh) {
+        s.lh = hk;
+        (map.getSource('head') as maplibregl.GeoJSONSource).setData({
+          type: 'Feature', properties: { c: speedColor(cur.v, tr) },
+          geometry: { type: 'LineString', coordinates: [[a0.lon, a0.lat], [cur.lon, cur.lat]] },
+        });
+      }
       markerRef.current?.setLngLat([cur.lon, cur.lat]);
       s.pos = [cur.lon, cur.lat];
 
@@ -397,10 +401,15 @@ export default function TrackPlayer() {
         else { cam.lng += (t.lng - cam.lng) * k; cam.lat += (t.lat - cam.lat) * k; }
         cam.zoom += (t.zoom - cam.zoom) * k; cam.pitch += (t.pitch - cam.pitch) * k; cam.pad += (t.pad - cam.pad) * k;
         cam.bearing = lerpAngle(cam.bearing, t.bearing, kb);
-        map.jumpTo({
-          center: [cam.lng, cam.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch,
-          padding: { top: map.getContainer().clientHeight * cam.pad, bottom: 0, left: 0, right: 0 },
-        });
+        const chh = map.getContainer().clientHeight;
+        const ck = `${cam.lng}|${cam.lat}|${cam.zoom}|${cam.bearing}|${cam.pitch}|${cam.pad}|${chh}`;
+        if (ck !== s.lc) { // jangan jumpTo berulang bila kamera tidak berubah (saat jeda)
+          s.lc = ck;
+          map.jumpTo({
+            center: [cam.lng, cam.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch,
+            padding: { top: chh * cam.pad, bottom: 0, left: 0, right: 0 },
+          });
+        }
       }
       s.hud = { d: cur.d, t: s.P * tr.dur, v: cur.v, g: tr.hasEle ? cur.g : NaN };
       if (now - lastUi > 100) {
@@ -486,7 +495,7 @@ export default function TrackPlayer() {
       s.cam = { ...t0 };
       map.jumpTo({ center: [t0.lng, t0.lat], zoom: t0.zoom, bearing: t0.bearing, pitch: t0.pitch, padding: { top: ch * t0.pad, bottom: 0, left: 0, right: 0 } });
     }
-    s.warm = false;
+    s.warm = false; s.lc = ''; s.lh = '';
     await idle(2500);
 
     const comp = document.createElement('canvas');
