@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { at, demoGpx, fmtPace, fmtT, lerpAngle, parseGpx, speedColor, type Cur, type Track } from '@/lib/gpx';
+import { at, demoGpx, fmtPace, fmtT, kmMarks, lerpAngle, parseGpx, speedColor, type Cur, type Km, type Track } from '@/lib/gpx';
 
 const DUR = 30000; // ms animasi pada 1×
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
@@ -16,11 +16,13 @@ const iconCss = (u: string, k: number) => `width:${64 * k}px;height:${64 * k}px;
 const ZOOMS = [{ n: 'Jauh', z: 16.3 }, { n: 'Sedang', z: 17.3 }, { n: 'Dekat', z: 18.5 }, { n: 'Sangat dekat', z: 19.6 }];
 const MSIZES = [{ n: 'Kecil', k: 0.75 }, { n: 'Sedang', k: 1 }, { n: 'Besar', k: 1.6 }, { n: 'Jumbo', k: 2.2 }];
 
+type Mode = 'follow' | 'bird' | 'all';
+type KmMk = Km & { el: HTMLDivElement; mk: maplibregl.Marker };
 type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: number; pad: number };
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
-  P: number; playing: boolean; mult: number; follow: boolean; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean;
+  P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string;
 };
 
 function mapStyle(): string | maplibregl.StyleSpecification {
@@ -40,7 +42,10 @@ function mapStyle(): string | maplibregl.StyleSpecification {
 
 /** Target kamera: mode ikuti = gaya navigasi Google Maps (miring, searah gerak, titik di bawah tengah). */
 function camTarget(s: St, cur: Cur): Cam | null {
-  if (s.follow) {
+  if (s.mode === 'bird') {
+    return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - 1, bearing: 0, pitch: 0, pad: 0 };
+  }
+  if (s.mode === 'follow') {
     return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - Math.min(1.3, Math.max(0, cur.v - 2) * 0.2), bearing: cur.b, pitch: 62, pad: 0.3 };
   }
   return s.ov;
@@ -81,6 +86,28 @@ function drawHud(c: CanvasRenderingContext2D, h: Hud, name: string, H: number, b
   });
 }
 
+/** Titik km (DOM marker tidak tertangkap kanvas, jadi digambar manual ke video). */
+function drawKm(c: CanvasRenderingContext2D, x: number, y: number, k: number, done: boolean, f: number) {
+  c.save();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 12 * f, 0, 7); c.fill();
+  c.fillStyle = done ? '#16a34a' : '#f97316'; c.beginPath(); c.arc(x, y, 10 * f, 0, 7); c.fill();
+  c.fillStyle = '#fff'; c.font = `700 ${11 * f}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(String(k), x, y + 0.5 * f);
+  c.restore();
+}
+
+/** Keterangan di atas penanda (pace/elevasi atau info km). */
+function drawCallout(c: CanvasRenderingContext2D, x: number, yBottom: number, txt: string, f: number) {
+  c.save();
+  c.font = `700 ${13 * f}px system-ui, sans-serif`; c.textBaseline = 'middle';
+  const w = c.measureText(txt).width + 20 * f, h = 28 * f;
+  c.fillStyle = 'rgba(15,23,42,.88)';
+  c.beginPath(); c.roundRect(x - w / 2, yBottom - h, w, h, 10 * f); c.fill();
+  c.fillStyle = '#fff'; c.textAlign = 'center';
+  c.fillText(txt, x, yBottom - h / 2 + 0.5 * f);
+  c.restore();
+}
+
 /** Atribusi peta wajib tampil; kontrol DOM tidak ikut tertangkap di video. */
 function drawAttribution(c: CanvasRenderingContext2D, W: number, H: number) {
   const txt = process.env.NEXT_PUBLIC_MAPTILER_KEY ? '© MapTiler © OpenStreetMap contributors' : '© OpenStreetMap contributors';
@@ -98,18 +125,21 @@ export default function TrackPlayer() {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  const capRef = useRef<maplibregl.Marker | null>(null);
+  const kmRef = useRef<KmMk[]>([]);
   const trackRef = useRef<Track | null>(null);
   const iconImg = useRef<HTMLImageElement | null>(null);
   const iconUrl = useRef<string | null>(null);
   const S = useRef<St>({
-    P: 0, playing: false, mult: 1, follow: true, last: 0, idx: -1,
+    P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
+    kmDone: 0, cap: '', capT: 0, txt: '',
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
   const [ui, setUi] = useState({ ...S.current.hud, P: 0 });
   const [playing, setPlaying] = useState(false);
-  const [follow, setFollow] = useState(true);
+  const [camMode, setCamMode] = useState<Mode>('follow');
   const [mult, setMult] = useState(1);
   const [msg, setMsg] = useState('');
   const [pct, setPct] = useState<number | null>(null);
@@ -140,6 +170,7 @@ export default function TrackPlayer() {
     const el = m.getElement(), k = S.current.msz, u = iconUrl.current;
     el.style.cssText = u ? iconCss(u, k) : dotCss(k);
     el.style.display = trackRef.current ? 'block' : 'none';
+    capRef.current?.setOffset([0, -((u ? 32 : 14) * k + 8)]);
   }, []);
 
   const applyIcon = useCallback((url: string | null) => {
@@ -159,6 +190,9 @@ export default function TrackPlayer() {
     const el = document.createElement('div');
     el.style.cssText = dotCss(1) + ';display:none';
     markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([0, 0]).addTo(map);
+    const ce = document.createElement('div');
+    ce.style.cssText = 'display:none;pointer-events:none;white-space:nowrap;background:rgba(15,23,42,.88);color:#fff;font:700 13px system-ui,sans-serif;padding:5px 10px;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.4)';
+    capRef.current = new maplibregl.Marker({ element: ce, anchor: 'bottom', offset: [0, -24] }).setLngLat([0, 0]).addTo(map);
     try {
       const o = JSON.parse(localStorage.getItem(OPT_KEY) || 'null');
       if (Array.isArray(o) && ZOOMS[o[0]] && MSIZES[o[1]]) {
@@ -185,7 +219,7 @@ export default function TrackPlayer() {
       setReady(true);
     });
     map.on('resize', calcOv);
-    return () => { map.remove(); mapRef.current = null; setReady(false); };
+    return () => { map.remove(); mapRef.current = null; kmRef.current = []; setReady(false); };
   }, [calcOv, applyIcon, styleMarker]);
 
   // preview dibatasi ke rasio ekspor: yang terlihat di layar = yang masuk video
@@ -219,9 +253,17 @@ export default function TrackPlayer() {
     (map.getSource('head') as maplibregl.GeoJSONSource).setData(EMPTY);
     map.setFilter('trail', ['<=', ['get', 'i'], -1]);
     markerRef.current!.getElement().style.display = 'block';
+    capRef.current!.getElement().style.display = 'block';
+    kmRef.current.forEach((m) => m.mk.remove());
+    kmRef.current = kmMarks(track).map((m) => {
+      const el = document.createElement('div');
+      el.textContent = String(m.k);
+      el.style.cssText = 'pointer-events:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#f97316;color:#fff;border:2px solid #fff;font:700 11px system-ui,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.5)';
+      return { ...m, el, mk: new maplibregl.Marker({ element: el }).setLngLat([m.lon, m.lat]).addTo(map) };
+    });
     calcOv();
     const s = S.current;
-    s.P = 0; s.idx = -1; s.playing = false; s.last = 0; s.exp = null;
+    s.P = 0; s.idx = -1; s.playing = false; s.last = 0; s.exp = null; s.kmDone = 0; s.capT = 0;
     s.cam = s.ov ? { ...s.ov } : null; // mulai dari overview, lalu terbang masuk ke mode ikuti
     if (s.cam) map.jumpTo({ center: [s.cam.lng, s.cam.lat], zoom: s.cam.zoom, bearing: 0, pitch: 0 });
     setPlaying(false);
@@ -251,6 +293,24 @@ export default function TrackPlayer() {
       });
       markerRef.current?.setLngLat([cur.lon, cur.lat]);
       s.pos = [cur.lon, cur.lat];
+
+      // titik km: tandai yang sudah dilewati; saat tercapai, tampilkan info km 3,5 dtk
+      const ks = kmRef.current, tNow = s.P * tr.dur;
+      let done = 0;
+      while (done < ks.length && ks[done].t <= tNow) done++;
+      if (done !== s.kmDone) {
+        ks.forEach((m, i) => { m.el.style.background = i < done ? '#16a34a' : '#f97316'; });
+        if (done > s.kmDone && s.playing) {
+          const m = ks[done - 1], prev = done > 1 ? ks[done - 2].t : 0;
+          s.cap = `KM ${m.k} • ${fmtT(m.t)} • ${fmtPace(m.t - prev)}/km`; s.capT = 3.5;
+        }
+        s.kmDone = done;
+      }
+      if (s.capT > 0) s.capT -= dt;
+      s.txt = s.capT > 0 ? s.cap : `${cur.v > 0.3 ? fmtPace(1000 / cur.v) : '–'} /km • ${Math.round(cur.ele)} m`;
+      capRef.current?.setLngLat([cur.lon, cur.lat]);
+      const ce = capRef.current?.getElement();
+      if (ce && ce.textContent !== s.txt) ce.textContent = s.txt;
 
       const cam = s.cam, t = camTarget(s, cur);
       if (cam && t && !s.warm) {
@@ -288,7 +348,11 @@ export default function TrackPlayer() {
     if (s.P >= 1) { s.P = 0; s.idx = -1; }
     s.playing = !s.playing; setPlaying(s.playing);
   };
-  const toggleFollow = () => { S.current.follow = !S.current.follow; setFollow(S.current.follow); };
+  const cycleCam = () => {
+    const order: Mode[] = ['follow', 'bird', 'all'];
+    const m = order[(order.indexOf(S.current.mode) + 1) % order.length];
+    S.current.mode = m; setCamMode(m);
+  };
   const cycleSpeed = () => { const m = SPEEDS[(SPEEDS.indexOf(S.current.mult) + 1) % SPEEDS.length]; S.current.mult = m; setMult(m); };
 
   const doExport = async () => {
@@ -338,7 +402,9 @@ export default function TrackPlayer() {
       lastPaint = now;
       c.drawImage(map.getCanvas(), 0, 0, W, H);
       const pt = map.project(s.pos);
+      kmRef.current.forEach((m, i) => { const q = map.project([m.lon, m.lat]); drawKm(c, q.x * f, q.y * sy, m.k, i < s.kmDone, f); });
       drawMarker(c, pt.x * f, pt.y * sy, iconImg.current, s.msz * f);
+      drawCallout(c, pt.x * f, pt.y * sy - ((iconUrl.current ? 32 : 14) * s.msz + 8) * f, s.txt, f);
       drawHud(c, s.hud, tr.name, H, ratio === '9:16' ? 150 : 40);
       drawAttribution(c, W, H);
     };
@@ -458,8 +524,8 @@ export default function TrackPlayer() {
               onChange={(e) => { S.current.P = Number(e.target.value) / 1000; S.current.playing = false; setPlaying(false); }}
             />
             <button className={btn} onClick={cycleSpeed}>{mult}×</button>
-            <button className={btn} onClick={toggleFollow}>{follow ? 'Kamera: ikuti' : 'Kamera: semua rute'}</button>
-            <button className={btn} disabled={!follow} onClick={pickZoom}>Zoom: {ZOOMS[zi].n}</button>
+            <button className={btn} onClick={cycleCam}>{camMode === 'follow' ? 'Kamera: ikuti' : camMode === 'bird' ? 'Kamera: bird eye' : 'Kamera: semua rute'}</button>
+            <button className={btn} disabled={camMode === 'all'} onClick={pickZoom}>Zoom: {ZOOMS[zi].n}</button>
             <button className={btn} onClick={pickMsz}>Ukuran: {MSIZES[mi].n}</button>
             <button className={btn} onClick={() => setRatio(ratio === '16:9' ? '9:16' : '16:9')}>Rasio: {ratio}</button>
             <button className={btn} onClick={() => setFps(fps === 60 ? 30 : 60)}>FPS: {fps}</button>

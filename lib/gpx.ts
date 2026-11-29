@@ -83,6 +83,22 @@ export function at(tr: Track, tt: number): Cur {
   return { i: lo, lat: l(a.lat, b.lat), lon: l(a.lon, b.lon), d: l(a.d, b.d), g: l(a.g, b.g), v: l(a.v, b.v), ele: l(a.ele, b.ele), b: a.b };
 }
 
+export type Km = { k: number; lat: number; lon: number; t: number };
+
+/** Titik tiap 1 km sepanjang rute (posisi + waktu tempuh, diinterpolasi). */
+export function kmMarks(tr: Track): Km[] {
+  const out: Km[] = [], p = tr.pts;
+  let j = 1;
+  for (let k = 1; k * 1000 <= tr.dist; k++) {
+    const target = k * 1000;
+    while (j < p.length - 1 && p[j].d < target) j++;
+    const a = p[j - 1], b = p[j];
+    const f = b.d > a.d ? Math.max(0, Math.min(1, (target - a.d) / (b.d - a.d))) : 0;
+    out.push({ k, lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, t: a.t + (b.t - a.t) * f });
+  }
+  return out;
+}
+
 export function speedColor(v: number, tr: Track) {
   const s = Math.max(0, Math.min(1, (v - tr.vlo) / (tr.vhi - tr.vlo)));
   return `hsl(${Math.round(210 - 190 * s)}, 85%, 48%)`;

@@ -1,0 +1,27 @@
+# Jurnal Jejak
+
+Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
+
+## 2026-11-29 (2)
+- Fitur: mode kamera **bird eye** (pitch 0, utara di atas, ikut pelari, zoom = zoom pilihan − 1). Tombol kamera sekarang siklus: ikuti → bird eye → semua rute.
+- Fitur: **titik tiap 1 km** (marker angka, oranye → hijau saat dilewati). Helper `kmMarks()` di `lib/gpx.ts`.
+- Fitur: **keterangan** di atas penanda (pace/elevasi live; info `KM n • waktu • pace` 3,5 dtk saat km tercapai).
+- Titik km + keterangan digambar manual ke kanvas video (DOM marker tidak tertangkap).
+- Verifikasi: `tsc --noEmit` dan `next build` lolos. Belum diuji visual di browser.
+- Files: `components/TrackPlayer.tsx`, `lib/gpx.ts`, `README.md`, `jurnal.md`
+
+## 2026-11-29 (1)
+- Pelajari project dari `jejak.zip` (baseline, belum ada perubahan kode).
+- Fix `README.md`: hapus baris sisa `# jejakrun` (encoding UTF-16, rusak), tulis ulang lengkap (fitur, struktur).
+- Buat `jurnal.md`.
+- Files: `README.md`, `jurnal.md`
+
+## Baseline (kondisi saat diterima)
+- Stack: Next.js ^16, React ^19, Tailwind ^4, maplibre-gl ^5, TS.
+- `lib/gpx.ts`: parse GPX, hav/bearing, `at()` interpolasi, warna kecepatan, demo GPX.
+- `components/TrackPlayer.tsx`: peta MapLibre, loop animasi, kamera ikuti, marker (dot/flow/custom), ekspor video via canvas + MediaRecorder, HUD.
+- PWA: `app/manifest.ts`, `public/sw.js` (cache `jejak-v2`), `RegisterSW.tsx`.
+
+## Catatan / Ide
+- Belum ada tes otomatis.
+- Ekspor hanya real-time (tab harus aktif).
