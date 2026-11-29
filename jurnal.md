@@ -2,6 +2,11 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (12)
+- Ganti mesin rute: OSRM foot → **Valhalla `pedestrian`** (`valhalla1.openstreetmap.de/route`, GET `?json=` tanpa preflight). Pejalan kaki mengabaikan satu arah, jadi jalur satu arah (mis. segitiga di jalan bernomor) bisa dilalui. Tambah `decodePoly()` (polyline presisi 6). `NEXT_PUBLIC_ROUTING_URL` sekarang harus endpoint Valhalla.
+- Verifikasi: cek sintaks TS + tes decoder di node. `next build` belum dijalankan; CORS & hasil rute di browser belum diuji (sandbox tanpa jaringan). Valhalla tetap mengikuti larangan akses di data OSM (mis. jalan `foot=no`), hanya tidak peduli arah.
+- Files: `components/TrackPlayer.tsx`, `.env.example`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (11)
 - Fitur: tombol **Info** siklus 3 mode keterangan (nama jalan, pace/elevasi, info km): di penanda (lama) / tetap pojok kanan atas / sembunyi. Pilihan disimpan (`jejak.info`). Mode pojok = overlay DOM di dalam bingkai preview + `drawInfoTR()` di kanvas video (margin 12 px × skala), jadi sama di 16:9 dan 9:16. Mode sembunyi juga menghentikan pencarian nama jalan.
 - Titik km di rute tidak ikut diatur tombol ini (tetap tampil).

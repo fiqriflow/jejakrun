@@ -7,19 +7,37 @@ import { at, demoGpx, fmtPace, fmtT, hav, kmMarks, lerpAngle, parseGpx, speedCol
 const DUR = 30000; // ms animasi pada 1×
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 const EMPTY = { type: 'FeatureCollection' as const, features: [] };
-const ROUTE_URL = process.env.NEXT_PUBLIC_ROUTING_URL || 'https://routing.openstreetmap.de/routed-foot/route/v1/foot';
+const ROUTE_URL = process.env.NEXT_PUBLIC_ROUTING_URL || 'https://valhalla1.openstreetmap.de/route';
 const PACES = [240, 270, 300, 330, 360, 390, 420, 480, 540, 600]; // detik/km
 type LL = [number, number];
 type DNode = { ll: LL; mk: maplibregl.Marker };
 
-/** Rute jalan kaki (OSRM profil foot) antar 2 titik; null bila tidak ada jalan / gagal. */
+/** Decode polyline Valhalla (presisi 6) -> [lon, lat][]. */
+function decodePoly(str: string): LL[] {
+  const out: LL[] = [];
+  let i = 0, lat = 0, lon = 0;
+  while (i < str.length) {
+    for (let k = 0; k < 2; k++) {
+      let sh = 0, r = 0, b: number;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32 && i < str.length);
+      const d = r & 1 ? ~(r >> 1) : r >> 1;
+      if (k === 0) lat += d; else lon += d;
+    }
+    out.push([lon / 1e6, lat / 1e6]);
+  }
+  return out;
+}
+
+/** Rute jalan kaki (Valhalla costing pedestrian: abaikan satu arah) antar 2 titik; null bila tidak ada jalan / gagal. */
 async function routeFoot(a: LL, b: LL): Promise<LL[] | null> {
   try {
-    const r = await fetch(`${ROUTE_URL}/${a[0]},${a[1]};${b[0]},${b[1]}?overview=full&geometries=geojson`, { signal: AbortSignal.timeout(10000) });
+    const q = { locations: [{ lat: a[1], lon: a[0] }, { lat: b[1], lon: b[0] }], costing: 'pedestrian', directions_options: { units: 'km' } };
+    const r = await fetch(`${ROUTE_URL}?json=${encodeURIComponent(JSON.stringify(q))}`, { signal: AbortSignal.timeout(12000) });
     if (!r.ok) return null;
     const j = await r.json();
-    const c = j?.routes?.[0]?.geometry?.coordinates;
-    return Array.isArray(c) && c.length > 1 ? (c as LL[]) : null;
+    const legs: { shape?: string }[] = j?.trip?.legs ?? [];
+    const c = legs.flatMap((l) => (l.shape ? decodePoly(l.shape) : []));
+    return c.length > 1 ? c : null;
   } catch { return null; }
 }
 const draftGeo = (c: number[][]): GeoJSON.GeoJSON => (c.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } } : EMPTY);

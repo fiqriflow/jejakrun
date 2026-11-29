@@ -25,10 +25,10 @@ Buka http://localhost:3000, tarik file `.gpx` dari Strava (Export GPX).
 - PWA: installable, service worker cache cangkang app (tile peta tidak di-cache).
 
 ## Buat rute (rencana lari)
-- Tombol **Buat rute** (layar awal) / **Buat rute baru** (toolbar). Klik peta = tambah titik; antar titik otomatis dirutekan lewat jalan/jalur pejalan kaki (OSRM profil foot, `routing.openstreetmap.de`).
+- Tombol **Buat rute** (layar awal) / **Buat rute baru** (toolbar). Klik peta = tambah titik; antar titik otomatis dirutekan lewat jalan/jalur pejalan kaki (Valhalla `pedestrian`, `valhalla1.openstreetmap.de`; pejalan kaki mengabaikan satu arah).
 - Titik menempel ke jalan. Seret titik untuk geser (segmen terkait dihitung ulang). Tombol: Lokasiku, Urungkan, Hapus semua, Balik ke awal (loop), Pace.
 - **Selesai, putar** → jadi track biasa: animasi, kamera, HUD, km, nama jalan, ekspor video (preview rencana lari). Waktu = jarak × pace pilihan; tanpa data elevasi (naik tampil `–`).
-- Klik di tempat tanpa jalan / layanan gagal → titik ditolak + pesan. Ganti layanan lewat `NEXT_PUBLIC_ROUTING_URL`.
+- Klik di tempat tanpa jalan / layanan gagal → titik ditolak + pesan. Ganti layanan lewat `NEXT_PUBLIC_ROUTING_URL` (harus API Valhalla `/route`).
 
 ## Peta
 - Tombol **Peta** ganti gaya (disimpan): OSM, Liberty (OpenFreeMap, gratis tanpa key, mirip Google), MapTiler (muncul bila key diisi). Atribusi di video ikut gaya terpilih.
