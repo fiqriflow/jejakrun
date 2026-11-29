@@ -22,7 +22,7 @@ type Cam = { lng: number; lat: number; zoom: number; bearing: number; pitch: num
 type Hud = { d: number; t: number; v: number; g: number };
 type St = {
   P: number; playing: boolean; mult: number; mode: Mode; last: number; idx: number;
-  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string;
+  cam: Cam | null; ov: Cam | null; hud: Hud; exp: { hold: number; finish: () => void } | null; pos: [number, number]; zoom: number; msz: number; zadj: number; fx: number; warm: boolean; kmDone: number; cap: string; capT: number; txt: string; sty: StyleId; vs: string | null; street: string; sc: string; sq: number; styling: boolean; lc: string; lh: string; lock: boolean;
 };
 
 type StyleId = 'osm' | 'liberty' | 'maptiler';
@@ -80,7 +80,7 @@ function camTarget(s: St, cur: Cur): Cam | null {
     return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - 1, bearing: 0, pitch: 0, pad: 0 };
   }
   if (s.mode === 'follow') {
-    return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - Math.min(1.3, Math.max(0, cur.v - 2) * 0.2), bearing: cur.b, pitch: 62, pad: 0 };
+    return { lng: cur.lon, lat: cur.lat, zoom: s.zoom + s.zadj - Math.min(1.3, Math.max(0, cur.v - 2) * 0.2), bearing: cur.b, pitch: 62, pad: s.lock ? 0 : 0.3 };
   }
   return s.ov;
 }
@@ -208,7 +208,7 @@ export default function TrackPlayer() {
   const S = useRef<St>({
     P: 0, playing: false, mult: 1, mode: 'follow', last: 0, idx: -1,
     cam: null, ov: null, hud: { d: 0, t: 0, v: 0, g: 0 }, exp: null, pos: [0, 0], zoom: 17.3, msz: 1, zadj: 0, fx: 1, warm: false,
-    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '',
+    kmDone: 0, cap: '', capT: 0, txt: '', sty: DEF, vs: null, street: '', sc: '', sq: 0, styling: false, lc: '', lh: '', lock: true,
   });
   const [track, setTrack] = useState<Track | null>(null);
   const [ready, setReady] = useState(false);
@@ -216,6 +216,7 @@ export default function TrackPlayer() {
   const [playing, setPlaying] = useState(false);
   const [camMode, setCamMode] = useState<Mode>('follow');
   const [sty, setSty] = useState<StyleId>(DEF);
+  const [lock, setLock] = useState(true);
   const [mult, setMult] = useState(1);
   const [msg, setMsg] = useState('');
   const [pct, setPct] = useState<number | null>(null);
@@ -397,7 +398,7 @@ export default function TrackPlayer() {
         if (!fin(cam)) Object.assign(cam, t);
         const k = 1 - Math.exp(-dt * 3.2), kb = 1 - Math.exp(-dt * 2);
         // penanda dikunci di tengah layar (peta yang bergerak); hanya terbang halus saat jarak jauh (awal/ganti mode)
-        if (s.mode !== 'all' && hav({ lat: cam.lat, lon: cam.lng }, { lat: t.lat, lon: t.lng }) < 40) { cam.lng = t.lng; cam.lat = t.lat; }
+        if (s.mode !== 'all' && s.lock && hav({ lat: cam.lat, lon: cam.lng }, { lat: t.lat, lon: t.lng }) < 40) { cam.lng = t.lng; cam.lat = t.lat; }
         else { cam.lng += (t.lng - cam.lng) * k; cam.lat += (t.lat - cam.lat) * k; }
         cam.zoom += (t.zoom - cam.zoom) * k; cam.pitch += (t.pitch - cam.pitch) * k; cam.pad += (t.pad - cam.pad) * k;
         cam.bearing = lerpAngle(cam.bearing, t.bearing, kb);
@@ -454,6 +455,7 @@ export default function TrackPlayer() {
     };
     apply(next, true);
   };
+  const toggleLock = () => { S.current.lock = !S.current.lock; setLock(S.current.lock); };
   const cycleCam = () => {
     const order: Mode[] = ['follow', 'bird', 'all'];
     const m = order[(order.indexOf(S.current.mode) + 1) % order.length];
@@ -633,6 +635,7 @@ export default function TrackPlayer() {
             <button className={btn} onClick={cycleCam}>{camMode === 'follow' ? 'Kamera: ikuti' : camMode === 'bird' ? 'Kamera: bird eye' : 'Kamera: semua rute'}</button>
             <button className={btn} disabled={camMode === 'all'} onClick={pickZoom}>Zoom: {ZOOMS[zi].n}</button>
             <button className={btn} onClick={pickMsz}>Ukuran: {MSIZES[mi].n}</button>
+            <button className={btn} disabled={camMode === 'all'} onClick={toggleLock}>Posisi: {lock ? 'tengah' : 'ikuti laju'}</button>
             <button className={btn} onClick={pickStyle}>Peta: {STYLES.find((x) => x.id === sty)?.n}</button>
             <button className={btn} onClick={() => setRatio(ratio === '16:9' ? '9:16' : '16:9')}>Rasio: {ratio}</button>
             <button className={btn} onClick={() => setFps(fps === 60 ? 30 : 60)}>FPS: {fps}</button>

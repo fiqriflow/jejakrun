@@ -2,6 +2,11 @@
 
 Format: tanggal — perubahan — file terdampak. Entri terbaru di atas.
 
+## 2026-11-29 (9)
+- Fitur: tombol **Posisi** (tengah / ikuti laju). Tengah = penanda dikunci di tengah (snap). Ikuti laju = kamera smoothing (lag sesuai kecepatan), pad 0.3 di mode ikuti. Nonaktif di mode "semua rute". Default: tengah.
+- Verifikasi: `tsc` + `next build`. Belum diuji visual.
+- Files: `components/TrackPlayer.tsx`, `README.md`, `jurnal.md`
+
 ## 2026-11-29 (8)
 - **Fix penanda geter saat jeda**: (1) `Marker` MapLibre membulatkan posisi ke piksel bulat, sedangkan penanda dikunci di tengah layar (bisa jatuh di .5 px) → loncat 1 px bolak-balik. Fix: `subpixelPositioning: true` di semua marker. (2) `jumpTo` dan `head.setData` dipanggil tiap frame walau tidak ada perubahan → sekarang hanya bila nilai berubah (cache `lc`/`lh`).
 - Verifikasi: `tsc` + `next build`. Belum diuji visual.

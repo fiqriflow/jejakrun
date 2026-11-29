@@ -13,7 +13,7 @@ Buka http://localhost:3000, tarik file `.gpx` dari Strava (Export GPX).
 - Parse GPX (trkpt/rtept), downsample maks ~2000 titik, hitung jarak, naik, pace, arah.
 - "Naik" = elevation gain (total tanjakan, turunan tidak dihitung), histeresis 1 m dari tag `<ele>`. Bila GPX tidak punya data elevasi, tampil `–`.
 - Animasi rute berwarna sesuai kecepatan. Kamera 3 mode (tombol siklus): ikuti (miring, gaya navigasi) → bird eye (tegak lurus dari atas, utara di atas, ikut pelari) → semua rute.
-- Penanda dikunci di tengah layar (mode ikuti & bird eye): peta yang bergerak, bukan penanda.
+- Tombol **Posisi**: *tengah* = penanda dikunci di tengah layar (peta yang bergerak); *ikuti laju* = kamera mengikuti dengan jeda halus, penanda agak ke bawah di mode ikuti, zoom keluar saat laju tinggi (gaya navigasi).
 - Titik tiap 1 km (angka km; oranye = belum, hijau = sudah dilewati).
 - Keterangan di atas penanda: pace + elevasi live; saat melewati km muncul `KM n • waktu • pace` selama ±3,5 dtk.
 - Nama jalan muncul di keterangan saat dilalui (dari tile vektor: gaya Liberty/MapTiler; gaya OSM raster tidak punya data nama jalan). Ikut masuk video.
